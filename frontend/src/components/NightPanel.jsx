@@ -5,18 +5,24 @@ import './NightPanel.css'
 
 // Task 24: nocny panel Zdrajcy – wybór ofiary sabotażu.
 // Pokazujemy go tylko Zdrajcy i tylko w fazie nocy (decyduje o tym YourCard).
-export default function NightPanel({ roomCode, playerId }) {
+export default function NightPanel({
+  roomCode,
+  playerId,
+  confirmedVictimId = null,
+  onVictimConfirmed,
+}) {
   const [players, setPlayers] = useState([])
   const [status, setStatus] = useState('loading') // loading | ready | error
   const [selectedId, setSelectedId] = useState(null)
   const [sending, setSending] = useState(false)
-  const [confirmedId, setConfirmedId] = useState(null)
+  const [localConfirmedId, setLocalConfirmedId] = useState(confirmedVictimId)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
 
+  const activeConfirmedId = confirmedVictimId ?? localConfirmedId
+
   useEffect(() => {
     let cancelled = false
-    setStatus('loading')
     getOtherPlayers(roomCode, playerId)
       .then((list) => {
         if (cancelled) return
@@ -31,13 +37,19 @@ export default function NightPanel({ roomCode, playerId }) {
     }
   }, [roomCode, playerId, attempt])
 
+  const handleRetry = () => {
+    setStatus('loading')
+    setAttempt((n) => n + 1)
+  }
+
   const handleConfirm = async () => {
     if (!selectedId || sending) return
     setSending(true)
     setError('')
     try {
       await submitNightAction({ roomCode, playerId, targetPlayerId: selectedId })
-      setConfirmedId(selectedId)
+      setLocalConfirmedId(selectedId)
+      onVictimConfirmed?.(selectedId)
     } catch (err) {
       setError(err.message || 'Nie udało się zapisać wyboru ofiary.')
     } finally {
@@ -45,7 +57,7 @@ export default function NightPanel({ roomCode, playerId }) {
     }
   }
 
-  const confirmed = players.find((p) => p.id === confirmedId)
+  const confirmed = players.find((p) => p.id === activeConfirmedId)
 
   return (
     <section className="night" aria-labelledby="night-title">
@@ -66,7 +78,7 @@ export default function NightPanel({ roomCode, playerId }) {
           <p className="night__status night__status--error" role="alert">
             NIE UDAŁO SIĘ POBRAĆ GRACZY
           </p>
-          <button type="button" className="night__retry" onClick={() => setAttempt((n) => n + 1)}>
+          <button type="button" className="night__retry" onClick={handleRetry}>
             SPRÓBUJ PONOWNIE
           </button>
         </div>

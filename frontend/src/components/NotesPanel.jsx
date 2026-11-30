@@ -25,7 +25,6 @@ export default function NotesPanel({ roomCode, playerId }) {
 
   useEffect(() => {
     let cancelled = false
-    setStatus('loading')
     getOtherPlayers(roomCode, playerId)
       .then((list) => {
         if (cancelled) return
@@ -39,6 +38,11 @@ export default function NotesPanel({ roomCode, playerId }) {
       cancelled = true
     }
   }, [roomCode, playerId, attempt])
+
+  const handleRetry = () => {
+    setStatus('loading')
+    setAttempt((n) => n + 1)
+  }
 
   // Autozapis notatek (z lekkim opóźnieniem, żeby nie zapisywać przy każdej literze)
   useEffect(() => {
@@ -69,7 +73,7 @@ export default function NotesPanel({ roomCode, playerId }) {
         <p className="notes__status notes__status--error" role="alert">
           NIE UDAŁO SIĘ POBRAĆ GRACZY
         </p>
-        <button type="button" className="notes__retry" onClick={() => setAttempt((n) => n + 1)}>
+        <button type="button" className="notes__retry" onClick={handleRetry}>
           SPRÓBUJ PONOWNIE
         </button>
       </div>

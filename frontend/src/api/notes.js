@@ -7,8 +7,9 @@ export async function getOtherPlayers(roomCode, myPlayerId) {
     throw new Error('Nie udało się pobrać listy graczy.')
   }
   const room = await res.json()
+  const myIdLower = String(myPlayerId ?? '').toLowerCase()
   return (room.players || [])
-    .filter((p) => p.id !== myPlayerId)
+    .filter((p) => String(p.id ?? '').toLowerCase() !== myIdLower)
     .map((p) => ({ id: p.id, nickname: p.nickname, isSilenced: Boolean(p.isSilenced) }))
 }
 

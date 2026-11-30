@@ -192,6 +192,8 @@ export default function YourCard({ roomCode, playerId }) {
 
   // Task 21: zakladki Karta / Notatki
   const [tab, setTab] = useState('card')
+  // Task 24: zapisany wybór ofiary Zdrajcy dla danego dnia/nocy (nie znika przy przełączeniu na Notatki)
+  const [nightVictimByDay, setNightVictimByDay] = useState({})
 
   useEffect(() => {
     let cancelled = false
@@ -235,6 +237,24 @@ export default function YourCard({ roomCode, playerId }) {
                   day: payload.currentDay ?? prev.day,
                   phase: payload.currentPhase ?? prev.phase,
                   timeLeft: payload.formattedTime ?? prev.timeLeft,
+                }
+              : prev
+          )
+        }
+      })
+
+      connection.on('PhaseChanged', (payload) => {
+        if (!cancelled && payload) {
+          if (payload.currentPhase === 'NightActions' || payload.currentPhase === 'Ended') {
+            setSelectedTraitCategory(null)
+          }
+          setCard((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  day: payload.currentDay ?? payload.timer?.currentDay ?? prev.day,
+                  phase: payload.currentPhase ?? prev.phase,
+                  timeLeft: payload.timer?.formattedTime ?? prev.timeLeft,
                 }
               : prev
           )
@@ -405,7 +425,15 @@ export default function YourCard({ roomCode, playerId }) {
       {tab === 'notes' && <NotesPanel roomCode={roomCode ?? card.roomCode} playerId={playerId} />}
 
       {tab === 'card' && card.role === 'Traitor' && card.phase === 'NightActions' && (
-        <NightPanel roomCode={roomCode ?? card.roomCode} playerId={playerId} />
+        <NightPanel
+          key={card.day}
+          roomCode={roomCode ?? card.roomCode}
+          playerId={playerId}
+          confirmedVictimId={nightVictimByDay[card.day] ?? null}
+          onVictimConfirmed={(victimId) =>
+            setNightVictimByDay((prev) => ({ ...prev, [card.day]: victimId }))
+          }
+        />
       )}
 
       {tab === 'card' && (
