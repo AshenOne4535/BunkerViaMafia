@@ -41,7 +41,9 @@ function TimerCard() {
       ? 'Czas minął'
       : phase === 'vote'
         ? 'Czas głosowania'
-        : 'Czas dyskusji'
+        : phase === 'night'
+          ? 'Czas nocy'
+          : 'Czas dyskusji'
 
   return (
     <div className={`hg-timer ${state}`} role="timer" aria-label={label}>
@@ -108,16 +110,18 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
     topic,
     timer,
     settings,
-    setPhase,
     startNight,
     startVoting,
     advanceNextDay,
+    advanceNextPhase,
+    endGame,
   } = useGame()
 
   const copy = PHASE_COPY[phase] ?? PHASE_COPY.day
   const conn = CONNECTION[connection] ?? CONNECTION.lost
   const isDay = phase === 'day'
-  const showTimer = phase === 'day' || phase === 'vote'
+  const isNight = phase === 'night'
+  const showTimer = phase === 'day' || phase === 'night' || phase === 'vote'
   const lastDay = day >= totalDays
   const debateState = timer.remaining === 0 ? 'zakończona' : timer.running ? 'trwa' : 'wstrzymana'
 
@@ -157,7 +161,13 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
 
       <section className="hg-hero">
         <div>
-          <p className="hg-hero__eyebrow">{isDay ? `Dzień ${day} — ${copy.eyebrow}` : copy.eyebrow}</p>
+          <p className="hg-hero__eyebrow">
+            {isDay
+              ? `Dzień ${day} — ${copy.eyebrow}`
+              : isNight
+                ? `Noc ${day} — ${copy.eyebrow}`
+                : copy.eyebrow}
+          </p>
           <h1 className="hg-hero__title">{isDay ? topic : copy.title}</h1>
         </div>
         {showTimer && <TimerCard />}
@@ -173,18 +183,24 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
           </>
         ) : (
           <div className="hg-placeholder">
-            <p>Ekran fazy „{copy.label}” — tajne akcje i głosowanie na smartfonach.</p>
+            <p>
+              {phase === 'ended'
+                ? 'Protokół B-07 został zakończony — brama bunkra jest zamknięta.'
+                : `Ekran fazy „${copy.label}” — tajne akcje i głosowanie na smartfonach.`}
+            </p>
             <div className="hg-placeholder__actions">
               {phase === 'night' && (
-                <button type="button" className="hg-cta" onClick={advanceNextDay}>
+                <button type="button" className="hg-cta" onClick={advanceNextPhase}>
                   {lastDay
                     ? 'Rozpocznij głosowanie finałowe →'
-                    : `Rozpocznij Dzień ${day + 1} →`}
+                    : `Zakończ noc i rozpocznij Dzień ${day + 1} →`}
                 </button>
               )}
-              <button type="button" className="hg-ghost" onClick={() => setPhase('day')}>
-                ← Wróć do widoku dnia
-              </button>
+              {phase === 'vote' && (
+                <button type="button" className="hg-cta" onClick={endGame}>
+                  Zakończ głosowanie i zamknij bunkier →
+                </button>
+              )}
             </div>
           </div>
         )}

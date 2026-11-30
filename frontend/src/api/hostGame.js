@@ -111,3 +111,52 @@ export async function advanceRoomNextDay(roomCode) {
   })
   return parseJsonOrThrow(res, 'Nie udało się przejść do kolejnego dnia.')
 }
+
+// Task 23: Maszyna stanów faz Dzień / Noc / Głosowanie / Koniec
+export async function advanceRoomNextPhase(roomCode, durationSeconds) {
+  const code = encodeURIComponent(roomCode)
+  const res = await fetch(`${API_URL}/api/rooms/${code}/phase/next`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(durationSeconds ? { durationSeconds } : {}),
+  })
+  return parseJsonOrThrow(res, 'Nie udało się przejść do kolejnej fazy.')
+}
+
+export async function startNightPhase(roomCode, durationSeconds) {
+  const code = encodeURIComponent(roomCode)
+  const res = await fetch(`${API_URL}/api/rooms/${code}/phase/night`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(durationSeconds ? { durationSeconds } : {}),
+  })
+  return parseJsonOrThrow(res, 'Nie udało się rozpocząć fazy nocy.')
+}
+
+export async function startDayPhase(roomCode, durationSeconds) {
+  const code = encodeURIComponent(roomCode)
+  const res = await fetch(`${API_URL}/api/rooms/${code}/phase/day`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(durationSeconds ? { durationSeconds } : {}),
+  })
+  return parseJsonOrThrow(res, 'Nie udało się rozpocząć fazy dnia.')
+}
+
+export async function startVotingPhase(roomCode, durationSeconds) {
+  const code = encodeURIComponent(roomCode)
+  const res = await fetch(`${API_URL}/api/rooms/${code}/phase/voting`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(durationSeconds ? { durationSeconds } : {}),
+  })
+  return parseJsonOrThrow(res, 'Nie udało się rozpocząć głosowania finałowego.')
+}
+
+export async function endGamePhase(roomCode) {
+  const code = encodeURIComponent(roomCode)
+  const res = await fetch(`${API_URL}/api/rooms/${code}/phase/end`, {
+    method: 'POST',
+  })
+  return parseJsonOrThrow(res, 'Nie udało się zakończyć gry.')
+}
