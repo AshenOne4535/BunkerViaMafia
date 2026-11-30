@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { getMyCard, revealMyTraitCard } from '../api/myCard'
 import './YourCard.css'
 import * as signalR from '@microsoft/signalr'
+import NotesPanel from './NotesPanel'
+import NightPanel from './NightPanel'
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://localhost:7110'
 
@@ -188,6 +190,11 @@ export default function YourCard({ roomCode, playerId }) {
   const [revealing, setRevealing] = useState(false)
   const [revealError, setRevealError] = useState('')
 
+  // Task 21: zakladki Karta / Notatki
+  const [tab, setTab] = useState('card')
+  // Task 24: zapisany wybór ofiary Zdrajcy dla danego dnia/nocy (nie znika przy przełączeniu na Notatki)
+  const [nightVictimByDay, setNightVictimByDay] = useState({})
+
   useEffect(() => {
     let cancelled = false
     let connection = null
@@ -230,6 +237,24 @@ export default function YourCard({ roomCode, playerId }) {
                   day: payload.currentDay ?? prev.day,
                   phase: payload.currentPhase ?? prev.phase,
                   timeLeft: payload.formattedTime ?? prev.timeLeft,
+                }
+              : prev
+          )
+        }
+      })
+
+      connection.on('PhaseChanged', (payload) => {
+        if (!cancelled && payload) {
+          if (payload.currentPhase === 'NightActions' || payload.currentPhase === 'Ended') {
+            setSelectedTraitCategory(null)
+          }
+          setCard((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  day: payload.currentDay ?? payload.timer?.currentDay ?? prev.day,
+                  phase: payload.currentPhase ?? prev.phase,
+                  timeLeft: payload.timer?.formattedTime ?? prev.timeLeft,
                 }
               : prev
           )
@@ -376,6 +401,43 @@ export default function YourCard({ roomCode, playerId }) {
         <span className="ycard__phase-code">{roomCode ?? card.roomCode}</span>
       </div>
 
+      <nav className="ycard__tabs" role="tablist" aria-label="Widok telefonu">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'card'}
+          className={`ycard__tab${tab === 'card' ? ' ycard__tab--active' : ''}`}
+          onClick={() => setTab('card')}
+        >
+          KARTA
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'notes'}
+          className={`ycard__tab${tab === 'notes' ? ' ycard__tab--active' : ''}`}
+          onClick={() => setTab('notes')}
+        >
+          NOTATKI
+        </button>
+      </nav>
+
+      {tab === 'notes' && <NotesPanel roomCode={roomCode ?? card.roomCode} playerId={playerId} />}
+
+      {tab === 'card' && card.role === 'Traitor' && card.phase === 'NightActions' && (
+        <NightPanel
+          key={card.day}
+          roomCode={roomCode ?? card.roomCode}
+          playerId={playerId}
+          confirmedVictimId={nightVictimByDay[card.day] ?? null}
+          onVictimConfirmed={(victimId) =>
+            setNightVictimByDay((prev) => ({ ...prev, [card.day]: victimId }))
+          }
+        />
+      )}
+
+      {tab === 'card' && (
+      <>
       <section className="ycard__role" aria-label="Twoja rola">
         <span className="ycard__role-icon">
           <Icon name="eye-off" size={26} />
@@ -422,7 +484,10 @@ export default function YourCard({ roomCode, playerId }) {
         </p>
       </section>
 
-      {selectedTrait && (
+      </>
+      )}
+
+      {tab === 'card' && selectedTrait && (
         <div className="ycard__reveal-bar" role="region" aria-label="Potwierdzenie odsłonięcia karty">
           <p className="ycard__reveal-summary">
             <span className="ycard__reveal-kicker">WYBRANA CECHA ({selectedMeta?.label}):</span>{' '}
