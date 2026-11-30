@@ -133,3 +133,50 @@ Accept: application/json
 ### Przejdź do następnego dnia (aktualizuje pasek postępu dni i uruchamia zegar)
 POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/timer/next-day
 Accept: application/json
+
+### =========================================================================
+### TASK 23: Maszyna stanów faz Dzień / Noc
+### =========================================================================
+
+### Pobierz aktualny stan maszyny faz (faza, dzień, uprawnienia, dozwolone przejścia, zegar)
+GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/phase
+Accept: application/json
+
+### Automatyczne przejście do kolejnej fazy (Lobby -> Dzień 1 -> Noc 1 -> Dzień 2 -> ... -> Finał -> Koniec)
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/phase/next
+Content-Type: application/json
+
+{}
+
+### Przejdź do fazy Nocy (opcjonalnie krótszy czas testowy np. 10s, żeby sprawdzić auto-przejście do kolejnego Dnia)
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/phase/night
+Content-Type: application/json
+
+{
+  "durationSeconds": 10
+}
+
+### Przejdź do fazy Dnia (z Nocy do kolejnego Dnia lub z Lobby do Dnia 1)
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/phase/day
+Content-Type: application/json
+
+{}
+
+### Jawne przejście do wskazanej fazy (walidowane przez maszynę stanów)
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/phase/transition
+Content-Type: application/json
+
+{
+  "targetPhase": "NightActions",
+  "durationSeconds": 60
+}
+
+### Przejdź do głosowania finałowego (po zakończeniu ostatniego dnia / nocy)
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/phase/voting
+Content-Type: application/json
+
+{}
+
+### Zakończ grę (Głosowanie Finałowe -> Koniec)
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/phase/end
+Accept: application/json

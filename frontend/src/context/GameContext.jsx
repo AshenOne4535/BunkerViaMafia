@@ -3,16 +3,20 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import * as signalR from '@microsoft/signalr'
 import {
   advanceRoomNextDay,
+  advanceRoomNextPhase,
   assignRoomCards,
   assignRoomRoles,
   createHostRoom,
+  endGamePhase,
   getRoomEvents,
   getRoomPublicCards,
   getRoomTimer,
   pauseRoomTimer,
   resetRoomTimer,
   resumeRoomTimer,
+  startNightPhase,
   startRoomTimer,
+  startVotingPhase,
   updateRoomSettings,
 } from '../api/hostGame.js'
 import {
@@ -164,12 +168,7 @@ function reducer(state, action) {
       const dto = action.payload
       if (!dto) return state
       const mappedPhase = mapServerPhase(dto.currentPhase)
-      let nextPhase = mappedPhase
-      if (state.phase === 'lobby') {
-        nextPhase = 'lobby'
-      } else if (state.phase === 'night' && dto.currentPhase === 'DayDiscussion' && !dto.isRunning) {
-        nextPhase = 'night'
-      }
+      const nextPhase = state.phase === 'lobby' ? 'lobby' : mappedPhase
 
       return {
         ...state,
@@ -187,6 +186,46 @@ function reducer(state, action) {
           running: Boolean(dto.isRunning),
           paused: Boolean(dto.isPaused),
         },
+      }
+    }
+
+    case 'PHASE_CHANGED': {
+      const dto = action.payload
+      if (!dto) return state
+      const timerDto = dto.timer
+      const nextPhase = mapServerPhase(dto.currentPhase)
+      const nextDay = dto.currentDay ?? timerDto?.currentDay ?? state.day
+      const isNewDay = nextDay !== state.day && nextPhase === 'day'
+      const order = activeIds(state.players)
+      const shouldClearSilence =
+        dto.currentPhase === 'NightActions' ||
+        dto.currentPhase === 'FinalVoting' ||
+        dto.currentPhase === 'Ended'
+
+      return {
+        ...state,
+        phase: nextPhase,
+        day: nextDay,
+        totalDays: dto.maxDays ?? timerDto?.maxDays ?? state.totalDays,
+        daysProgress: timerDto?.days ?? state.daysProgress,
+        dayProgressPercent:
+          typeof timerDto?.dayProgressPercent === 'number'
+            ? timerDto.dayProgressPercent
+            : state.dayProgressPercent,
+        players: shouldClearSilence
+          ? state.players.map((p) => ({ ...p, muted: false }))
+          : state.players,
+        debate: isNewDay
+          ? { speakerId: order[0] ?? state.debate.speakerId, spoken: [] }
+          : state.debate,
+        timer: timerDto
+          ? {
+              total: timerDto.totalSeconds ?? state.timer.total,
+              remaining: timerDto.remainingSeconds ?? state.timer.remaining,
+              running: Boolean(timerDto.isRunning),
+              paused: Boolean(timerDto.isPaused),
+            }
+          : state.timer,
       }
     }
 
@@ -343,6 +382,13 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
           }
         })
 
+        // Task 23: Zmiana fazy gry z maszyny stanów Dzień / Noc / Finał / Koniec
+        connection.on('PhaseChanged', (phaseResult) => {
+          if (!cancelled && phaseResult) {
+            dispatch({ type: 'PHASE_CHANGED', payload: phaseResult })
+          }
+        })
+
         // Task 16: Gracz odsłonił kartę cechy ze smartfona
         connection.on('CardRevealed', (revealPayload) => {
           if (!cancelled && revealPayload) {
@@ -488,17 +534,49 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     }
   }, [])
 
+  const advanceNextPhase = useCallback(async () => {
+    const code = roomCodeRef.current
+    if (!code || code === '....') return
+    try {
+      const result = await advanceRoomNextPhase(code)
+      dispatch({ type: 'PHASE_CHANGED', payload: result })
+    } catch (err) {
+      console.error('Błąd przejścia do następnej fazy:', err)
+    }
+  }, [])
+
   const startNight = useCallback(async () => {
     const code = roomCodeRef.current
-    if (code && code !== '....' && state.timer.running) {
-      await pauseRoomTimer(code).catch(() => null)
+    if (!code || code === '....') return
+    try {
+      const result = await startNightPhase(code)
+      dispatch({ type: 'PHASE_CHANGED', payload: result })
+    } catch (err) {
+      console.error('Błąd przejścia do fazy nocy:', err)
     }
-    dispatch({ type: 'SET_PHASE', phase: 'night' })
-  }, [state.timer.running])
+  }, [])
 
   const startVoting = useCallback(async () => {
-    await advanceNextDay()
-  }, [advanceNextDay])
+    const code = roomCodeRef.current
+    if (!code || code === '....') return
+    try {
+      const result = await startVotingPhase(code)
+      dispatch({ type: 'PHASE_CHANGED', payload: result })
+    } catch (err) {
+      console.error('Błąd rozpoczęcia głosowania finałowego:', err)
+    }
+  }, [])
+
+  const endGame = useCallback(async () => {
+    const code = roomCodeRef.current
+    if (!code || code === '....') return
+    try {
+      const result = await endGamePhase(code)
+      dispatch({ type: 'PHASE_CHANGED', payload: result })
+    } catch (err) {
+      console.error('Błąd zakończenia gry:', err)
+    }
+  }, [])
 
   const value = useMemo(() => {
     const { players } = state
@@ -515,13 +593,25 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
       toggleTimer,
       resetTimer,
       advanceNextDay,
+      advanceNextPhase,
       nextSpeaker: () => dispatch({ type: 'NEXT_SPEAKER' }),
       selectSpeaker: (playerId) => dispatch({ type: 'SELECT_SPEAKER', playerId }),
       setPhase: (phase) => dispatch({ type: 'SET_PHASE', phase }),
       startNight,
       startVoting,
+      endGame,
     }
-  }, [state, startGame, toggleTimer, resetTimer, advanceNextDay, startNight, startVoting])
+  }, [
+    state,
+    startGame,
+    toggleTimer,
+    resetTimer,
+    advanceNextDay,
+    advanceNextPhase,
+    startNight,
+    startVoting,
+    endGame,
+  ])
 
   return <GameContext.Provider value={value}>{children}</GameContext.Provider>
 }

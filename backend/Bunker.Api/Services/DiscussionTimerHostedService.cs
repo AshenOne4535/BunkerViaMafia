@@ -119,9 +119,12 @@ public class DiscussionTimerHostedService : BackgroundService
         using var scope = _scopeFactory.CreateScope();
         var eventService = scope.ServiceProvider.GetRequiredService<IGameEventService>();
 
-        var warningText = entry.CurrentPhase == GamePhase.FinalVoting
-            ? "Uwaga! Pozostało 30 sekund do końca głosowania finałowego!"
-            : $"Uwaga! Pozostało 30 sekund dyskusji w Dniu {entry.CurrentDay}!";
+        var warningText = entry.CurrentPhase switch
+        {
+            GamePhase.NightActions => $"Uwaga! Pozostało 30 sekund do końca fazy Nocy {entry.CurrentDay}!",
+            GamePhase.FinalVoting => "Uwaga! Pozostało 30 sekund do końca głosowania finałowego!",
+            _ => $"Uwaga! Pozostało 30 sekund dyskusji w Dniu {entry.CurrentDay}!"
+        };
 
         await eventService.AddEventAsync(entry.RoomCode, GameEventType.TimerWarning, warningText);
     }
@@ -135,20 +138,30 @@ public class DiscussionTimerHostedService : BackgroundService
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<BunkerDbContext>();
         var eventService = scope.ServiceProvider.GetRequiredService<IGameEventService>();
+        var phaseService = scope.ServiceProvider.GetRequiredService<IGamePhaseService>();
 
         var room = await db.Rooms.FirstOrDefaultAsync(r => r.Code == entry.RoomCode, ct);
-        if (room != null)
+        var shouldAutoAdvance = false;
+
+        if (room != null &&
+            room.CurrentPhase == entry.CurrentPhase &&
+            room.CurrentDay == entry.CurrentDay &&
+            !room.IsTimerPaused)
         {
             room.PhaseEndsAtUtc = now;
             room.IsTimerPaused = false;
             room.PausedRemainingSeconds = 0;
             await db.SaveChangesAsync(ct);
 
-            var endMessage = entry.CurrentPhase == GamePhase.FinalVoting
-                ? "Czas głosowania finałowego dobiegł końca!"
-                : $"Czas dyskusji w Dniu {entry.CurrentDay} dobiegł końca!";
+            var endMessage = entry.CurrentPhase switch
+            {
+                GamePhase.NightActions => $"Czas fazy Nocy {entry.CurrentDay} dobiegł końca!",
+                GamePhase.FinalVoting => "Czas głosowania finałowego dobiegł końca!",
+                _ => $"Czas dyskusji w Dniu {entry.CurrentDay} dobiegł końca!"
+            };
 
             await eventService.AddEventForRoomAsync(room, GameEventType.TimerEnded, endMessage);
+            shouldAutoAdvance = true;
         }
 
         await _hubContext.Clients.Group(entry.RoomCode).SendAsync("TimerUpdated", expiredState, ct);
@@ -160,5 +173,14 @@ public class DiscussionTimerHostedService : BackgroundService
             phase = entry.CurrentPhase,
             endedAtUtc = now
         }, ct);
+
+        // Task 23: Automatyczne przejście maszyny stanów po wygaśnięciu zegara (Dzień -> Noc -> kolejny Dzień -> Finał -> Koniec)
+        if (shouldAutoAdvance)
+        {
+            await phaseService.TryAdvanceFromExpiredTimerAsync(
+                entry.RoomCode,
+                entry.CurrentPhase,
+                entry.CurrentDay);
+        }
     }
 }

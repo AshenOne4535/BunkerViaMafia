@@ -9,11 +9,16 @@ public class GameHub : Hub
 {
     private readonly BunkerDbContext _db;
     private readonly IDiscussionTimerService _timerService;
+    private readonly IGamePhaseService _phaseService;
 
-    public GameHub(BunkerDbContext db, IDiscussionTimerService timerService)
+    public GameHub(
+        BunkerDbContext db,
+        IDiscussionTimerService timerService,
+        IGamePhaseService phaseService)
     {
         _db = db;
         _timerService = timerService;
+        _phaseService = phaseService;
     }
 
     public async Task JoinRoomGroup(string roomCode)
@@ -40,6 +45,13 @@ public class GameHub : Hub
     {
         var state = await _timerService.GetTimerStateAsync(roomCode);
         await Clients.Caller.SendAsync("TimerUpdated", state);
+    }
+
+    public async Task SyncPhaseState(string roomCode)
+    {
+        var phaseState = await _phaseService.GetPhaseStateAsync(roomCode);
+        await Clients.Caller.SendAsync("PhaseStateSynced", phaseState);
+        await Clients.Caller.SendAsync("TimerUpdated", phaseState.Timer);
     }
 
     public async Task LeaveRoomGroup(string roomCode)
