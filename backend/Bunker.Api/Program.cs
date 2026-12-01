@@ -14,6 +14,7 @@ builder.Services.AddDbContext<BunkerDbContext>(options =>
 // 2. Сервисы (оба обязательно Scoped!)
 builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<CardAssignmentService>();
+builder.Services.AddScoped<InvestigationService>();
 
 builder.Services.AddCors(options =>
 {

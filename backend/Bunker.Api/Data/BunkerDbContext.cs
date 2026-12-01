@@ -13,6 +13,7 @@ public class BunkerDbContext : DbContext
     public DbSet<Player> Players => Set<Player>();
     public DbSet<TraitCard> TraitCards => Set<TraitCard>();
     public DbSet<PlayerTraitCard> PlayerTraitCards => Set<PlayerTraitCard>();
+    public DbSet<PlayerNote> PlayerNotes => Set<PlayerNote>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -42,6 +43,23 @@ public class BunkerDbContext : DbContext
 
         modelBuilder.Entity<PlayerTraitCard>()
             .HasIndex(pt => new { pt.PlayerId, pt.TraitCardId })
+            .IsUnique();
+
+        // Task 22: Нотатки та швидкі теги розслідування
+        modelBuilder.Entity<PlayerNote>()
+            .HasOne(n => n.AuthorPlayer)
+            .WithMany()
+            .HasForeignKey(n => n.AuthorPlayerId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<PlayerNote>()
+            .HasOne(n => n.TargetPlayer)
+            .WithMany()
+            .HasForeignKey(n => n.TargetPlayerId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<PlayerNote>()
+            .HasIndex(n => new { n.AuthorPlayerId, n.TargetPlayerId })
             .IsUnique();
 
         // Task 5: Data Seeding — 6 kategorii (30 kart startowych)
