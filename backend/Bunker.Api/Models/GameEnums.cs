@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Bunker.Api.Models;
 
 public enum GamePhase
@@ -26,4 +28,15 @@ public enum TraitCategory
     Hobby = 4,        // Hobby
     Equipment = 5,    // Ekwipunek
     AgeAndGender = 6  // Wiek i Płeć
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum InvestigationTag
+{
+    None = 0,        // Без тегу
+    Trusted = 1,     // Zaufany (Довіряю)
+    Suspicious = 2,  // Podejrzany (Підозрілий)
+    Mafia = 3,       // Mafia / Sabotażysta (Мафія)
+    Useful = 4,      // Przydatny w bunkrze (Корисний)
+    VoteOut = 5      // Do wyrzucenia (На виліт)
 }
