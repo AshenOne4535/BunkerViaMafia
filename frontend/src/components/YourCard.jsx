@@ -248,13 +248,70 @@ export default function YourCard({ roomCode, playerId }) {
           if (payload.currentPhase === 'NightActions' || payload.currentPhase === 'Ended') {
             setSelectedTraitCategory(null)
           }
+          const myIdLower = String(playerId).toLowerCase()
+          const hasSilencedList = Array.isArray(payload.silencedPlayers)
+          const amSilenced = hasSilencedList
+            ? payload.silencedPlayers.some((s) => String(s.playerId).toLowerCase() === myIdLower)
+            : null
+
+          setCard((prev) => {
+            if (!prev) return prev
+            const nextSilenced =
+              amSilenced !== null
+                ? amSilenced
+                : payload.currentPhase === 'NightActions' ||
+                    payload.currentPhase === 'FinalVoting' ||
+                    payload.currentPhase === 'Ended'
+                  ? false
+                  : prev.isSilenced
+            return {
+              ...prev,
+              day: payload.currentDay ?? payload.timer?.currentDay ?? prev.day,
+              phase: payload.currentPhase ?? prev.phase,
+              timeLeft: payload.timer?.formattedTime ?? prev.timeLeft,
+              isSilenced: nextSilenced,
+              silenceMessage: nextSilenced ? prev.silenceMessage : '',
+            }
+          })
+        }
+      })
+
+      connection.on('YouWereSilenced', (payload) => {
+        if (!cancelled && payload) {
           setCard((prev) =>
             prev
               ? {
                   ...prev,
-                  day: payload.currentDay ?? payload.timer?.currentDay ?? prev.day,
-                  phase: payload.currentPhase ?? prev.phase,
-                  timeLeft: payload.timer?.formattedTime ?? prev.timeLeft,
+                  isSilenced: true,
+                  silenceMessage:
+                    payload.message ||
+                    'Padłeś ofiarą sabotażu! W tym dniu nie możesz zabierać głosu w dyskusji.',
+                }
+              : prev
+          )
+        }
+      })
+
+      connection.on('YourVoiceRestored', () => {
+        if (!cancelled) {
+          setCard((prev) =>
+            prev ? { ...prev, isSilenced: false, silenceMessage: '' } : prev
+          )
+        }
+      })
+
+      connection.on('SilencedPlayersUpdated', (payload) => {
+        if (!cancelled && payload && Array.isArray(payload.silencedPlayers)) {
+          const myIdLower = String(playerId).toLowerCase()
+          const amSilenced = payload.silencedPlayers.some(
+            (s) => String(s.playerId).toLowerCase() === myIdLower
+          )
+          setCard((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  isSilenced: amSilenced,
+                  silenceMessage: amSilenced ? prev.silenceMessage : '',
                 }
               : prev
           )
@@ -400,6 +457,16 @@ export default function YourCard({ roomCode, playerId }) {
         <span>{phase.label}</span>
         <span className="ycard__phase-code">{roomCode ?? card.roomCode}</span>
       </div>
+
+      {card.isSilenced && (
+        <section className="ycard__silenced" role="status" aria-live="polite">
+          <p className="ycard__silenced-title">POZBAWIONY GŁOSU (SABOTAŻ)</p>
+          <p className="ycard__silenced-text">
+            {card.silenceMessage ||
+              'W tym dniu nie możesz mówić w dyskusji (tylko gesty). Nadal możesz odsłonić swoją kartę cechy.'}
+          </p>
+        </section>
+      )}
 
       <nav className="ycard__tabs" role="tablist" aria-label="Widok telefonu">
         <button
