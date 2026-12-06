@@ -104,6 +104,41 @@ namespace Bunker.Api.Migrations
                     b.ToTable("Players");
                 });
 
+            modelBuilder.Entity("Bunker.Api.Models.PlayerNote", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<Guid>("AuthorPlayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NoteText")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("Tag")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TargetPlayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TargetPlayerId");
+
+                    b.HasIndex("AuthorPlayerId", "TargetPlayerId")
+                        .IsUnique();
+
+                    b.ToTable("PlayerNotes");
+                });
+
             modelBuilder.Entity("Bunker.Api.Models.PlayerTraitCard", b =>
                 {
                     b.Property<Guid>("Id")
@@ -453,6 +488,25 @@ namespace Bunker.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Room");
+                });
+
+            modelBuilder.Entity("Bunker.Api.Models.PlayerNote", b =>
+                {
+                    b.HasOne("Bunker.Api.Models.Player", "AuthorPlayer")
+                        .WithMany()
+                        .HasForeignKey("AuthorPlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Bunker.Api.Models.Player", "TargetPlayer")
+                        .WithMany()
+                        .HasForeignKey("TargetPlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AuthorPlayer");
+
+                    b.Navigation("TargetPlayer");
                 });
 
             modelBuilder.Entity("Bunker.Api.Models.PlayerTraitCard", b =>

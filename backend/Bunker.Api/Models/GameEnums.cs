@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Bunker.Api.Models;
 
 public enum GamePhase
@@ -41,4 +43,15 @@ public enum GameEventType
     NightAction = 8,
     PlayerSilenced = 9,
     Voting = 10
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum InvestigationTag
+{
+    None = 0,        // Brak tagu
+    Trusted = 1,     // Zaufany
+    Suspicious = 2,  // Podejrzany
+    Mafia = 3,       // Zdrajca / Sabotażysta
+    Useful = 4,      // Przydatny w bunkrze
+    VoteOut = 5      // Do wyrzucenia
 }
