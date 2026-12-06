@@ -13,7 +13,9 @@ builder.Services.AddDbContext<BunkerDbContext>(options =>
 
 // 2. Сервисы
 builder.Services.AddSingleton<RoomTimerTracker>();
+builder.Services.AddSingleton<NightSabotageTracker>();
 builder.Services.AddScoped<IGameEventService, GameEventService>();
+builder.Services.AddScoped<INightSabotageService, NightSabotageService>();
 builder.Services.AddScoped<IDiscussionTimerService, DiscussionTimerService>();
 builder.Services.AddScoped<IGamePhaseService, GamePhaseService>();
 builder.Services.AddScoped<IRoomService, RoomService>();

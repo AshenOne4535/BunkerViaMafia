@@ -15,6 +15,8 @@ const MOCK_CARD = {
   phase: 'DayDiscussion',
   timeLeft: '02:45',
   role: 'Survivor',
+  isSilenced: false,
+  silenceMessage: '',
   traits: [],
 }
 
@@ -26,10 +28,11 @@ export async function getMyCard(roomCode, playerId) {
     const code = encodeURIComponent(roomCode)
     const pid = encodeURIComponent(playerId)
 
-    const [roleRes, cardsRes, timerRes] = await Promise.all([
+    const [roleRes, cardsRes, timerRes, silenceRes] = await Promise.all([
       fetch(`${API_URL}/api/rooms/${code}/players/${pid}/role`),
       fetch(`${API_URL}/api/rooms/${code}/cards/player/${pid}`),
       fetch(`${API_URL}/api/rooms/${code}/timer`).catch(() => null),
+      fetch(`${API_URL}/api/rooms/${code}/players/${pid}/silence-status`).catch(() => null),
     ])
 
     if (roleRes.ok) {
@@ -60,6 +63,12 @@ export async function getMyCard(roomCode, playerId) {
       card.day = timerData.currentDay ?? card.day
       card.phase = timerData.currentPhase ?? card.phase
       card.timeLeft = timerData.formattedTime ?? card.timeLeft
+    }
+
+    if (silenceRes?.ok) {
+      const silenceData = await silenceRes.json()
+      card.isSilenced = Boolean(silenceData.isSilenced)
+      card.silenceMessage = silenceData.isSilenced ? silenceData.message ?? '' : ''
     }
   }
 

@@ -202,6 +202,19 @@ function reducer(state, action) {
         dto.currentPhase === 'FinalVoting' ||
         dto.currentPhase === 'Ended'
 
+      let nextPlayers = state.players
+      if (Array.isArray(dto.silencedPlayers)) {
+        const silencedSet = new Set(
+          dto.silencedPlayers.map((s) => String(s.playerId).toLowerCase())
+        )
+        nextPlayers = state.players.map((p) => ({
+          ...p,
+          muted: shouldClearSilence ? false : silencedSet.has(String(p.id).toLowerCase()),
+        }))
+      } else if (shouldClearSilence) {
+        nextPlayers = state.players.map((p) => ({ ...p, muted: false }))
+      }
+
       return {
         ...state,
         phase: nextPhase,
@@ -212,9 +225,7 @@ function reducer(state, action) {
           typeof timerDto?.dayProgressPercent === 'number'
             ? timerDto.dayProgressPercent
             : state.dayProgressPercent,
-        players: shouldClearSilence
-          ? state.players.map((p) => ({ ...p, muted: false }))
-          : state.players,
+        players: nextPlayers,
         debate: isNewDay
           ? { speakerId: order[0] ?? state.debate.speakerId, spoken: [] }
           : state.debate,
@@ -226,6 +237,18 @@ function reducer(state, action) {
               paused: Boolean(timerDto.isPaused),
             }
           : state.timer,
+      }
+    }
+
+    case 'SILENCED_PLAYERS_UPDATED': {
+      const list = Array.isArray(action.silencedPlayers) ? action.silencedPlayers : []
+      const silencedSet = new Set(list.map((s) => String(s.playerId).toLowerCase()))
+      return {
+        ...state,
+        players: state.players.map((p) => ({
+          ...p,
+          muted: silencedSet.has(String(p.id).toLowerCase()),
+        })),
       }
     }
 
@@ -396,6 +419,16 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
           }
         })
 
+        // Task 25: Aktualizacja listy graczy pozbawionych głosu po nocnym sabotażu
+        connection.on('SilencedPlayersUpdated', (payload) => {
+          if (!cancelled && payload) {
+            dispatch({
+              type: 'SILENCED_PLAYERS_UPDATED',
+              silencedPlayers: payload.silencedPlayers || [],
+            })
+          }
+        })
+
         connection.onreconnecting(() => {
           if (!cancelled) dispatch({ type: 'CONN_STATUS', status: 'connecting' })
         })
@@ -406,6 +439,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
           try {
             await connection.invoke('JoinRoomGroup', code)
             if (phaseRef.current !== 'lobby') {
+              await connection.invoke('SyncSilenceStatus', code).catch(() => null)
               const [timerDto, rawEvents] = await Promise.all([
                 getRoomTimer(code).catch(() => null),
                 getRoomEvents(code, 50).catch(() => null),
