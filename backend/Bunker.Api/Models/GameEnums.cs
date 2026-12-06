@@ -30,13 +30,28 @@ public enum TraitCategory
     AgeAndGender = 6  // Wiek i Płeć
 }
 
+public enum GameEventType
+{
+    System = 0,
+    PlayerJoined = 1,
+    GameStarted = 2,
+    DayStarted = 3,
+    CardRevealed = 4,
+    TimerWarning = 5,
+    TimerEnded = 6,
+    PhaseChanged = 7,
+    NightAction = 8,
+    PlayerSilenced = 9,
+    Voting = 10
+}
+
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum InvestigationTag
 {
-    None = 0,        // Без тегу
-    Trusted = 1,     // Zaufany (Довіряю)
-    Suspicious = 2,  // Podejrzany (Підозрілий)
-    Mafia = 3,       // Mafia / Sabotażysta (Мафія)
-    Useful = 4,      // Przydatny w bunkrze (Корисний)
-    VoteOut = 5      // Do wyrzucenia (На виліт)
+    None = 0,        // Brak tagu
+    Trusted = 1,     // Zaufany
+    Suspicious = 2,  // Podejrzany
+    Mafia = 3,       // Zdrajca / Sabotażysta
+    Useful = 4,      // Przydatny w bunkrze
+    VoteOut = 5      // Do wyrzucenia
 }

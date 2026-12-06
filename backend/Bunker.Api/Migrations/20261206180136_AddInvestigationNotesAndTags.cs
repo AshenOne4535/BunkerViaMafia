@@ -21,7 +21,7 @@ namespace Bunker.Api.Migrations
                     AuthorPlayerId = table.Column<Guid>(type: "uuid", nullable: false),
                     TargetPlayerId = table.Column<Guid>(type: "uuid", nullable: false),
                     Tag = table.Column<int>(type: "integer", nullable: false),
-                    NoteText = table.Column<string>(type: "text", nullable: false),
+                    NoteText = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
                     UpdatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>
@@ -38,7 +38,7 @@ namespace Bunker.Api.Migrations
                         column: x => x.TargetPlayerId,
                         principalTable: "Players",
                         principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
+                        onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateIndex(

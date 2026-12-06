@@ -15,36 +15,43 @@ public class InvestigationController : ControllerBase
         _investigationService = investigationService;
     }
 
+    // Task 22: Lista dostępnych szybkich tagów śledztwa na smartfonie
     // GET: api/rooms/{roomCode}/investigation/tags
-    // Повертає список доступних швидких тегів для кнопок на смартфоні
     [HttpGet("tags")]
     public IActionResult GetQuickTags()
     {
         return Ok(_investigationService.GetAvailableTags());
     }
 
+    // Task 22: Pobranie prywatnych notatek i tagów konkretnego gracza
     // GET: api/rooms/{roomCode}/investigation/player/{authorPlayerId}
-    // Повертає всі приватні нотатки та теги конкретного гравця
-    [HttpGet("player/{authorPlayerId}")]
+    [HttpGet("player/{authorPlayerId:guid}")]
     public async Task<IActionResult> GetPlayerNotes(string roomCode, Guid authorPlayerId)
     {
-        var notes = await _investigationService.GetPlayerNotesAsync(roomCode, authorPlayerId);
-
-        var result = notes.Select(n => new
+        try
         {
-            n.Id,
-            n.AuthorPlayerId,
-            n.TargetPlayerId,
-            Tag = n.Tag.ToString(),
-            n.NoteText,
-            n.UpdatedAt
-        });
+            var notes = await _investigationService.GetPlayerNotesAsync(roomCode, authorPlayerId);
 
-        return Ok(result);
+            var result = notes.Select(n => new
+            {
+                n.Id,
+                n.AuthorPlayerId,
+                n.TargetPlayerId,
+                Tag = n.Tag.ToString(),
+                n.NoteText,
+                n.UpdatedAt
+            });
+
+            return Ok(result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message, error = ex.Message });
+        }
     }
 
+    // Task 22: Zapis lub aktualizacja szybkiego tagu i notatki o innym graczu
     // POST: api/rooms/{roomCode}/investigation/notes
-    // Зберігає або оновлює швидкий тег та нотатку про іншого гравця
     [HttpPost("notes")]
     public async Task<IActionResult> SaveNote(string roomCode, [FromBody] SaveInvestigationNoteRequest request)
     {
@@ -59,7 +66,7 @@ public class InvestigationController : ControllerBase
 
             return Ok(new
             {
-                message = "Нотатку та тег успішно збережено.",
+                message = "Notatka oraz tag śledztwa zostały zapisane.",
                 note = new
                 {
                     savedNote.Id,
@@ -73,7 +80,7 @@ public class InvestigationController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new { error = ex.Message });
+            return BadRequest(new { message = ex.Message, error = ex.Message });
         }
     }
 }
@@ -81,6 +88,6 @@ public class InvestigationController : ControllerBase
 public record SaveInvestigationNoteRequest(
     Guid AuthorPlayerId,
     Guid TargetPlayerId,
-    InvestigationTag Tag,
-    string? NoteText
+    InvestigationTag Tag = InvestigationTag.None,
+    string? NoteText = null
 );
