@@ -1,0 +1,76 @@
+/* Ekran oczekiwania Ocalałego w nocy (Task 27). Tylko zmienne z motywu (index.css). */
+
+.nightwait {
+  margin-bottom: 16px;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  font-family: var(--font-head);
+}
+
+.nightwait :where(p, h2) {
+  margin: 0;
+}
+
+.nightwait__moon {
+  display: inline-flex;
+  color: var(--lime);
+  animation: nightwait-pulse 3s ease-in-out infinite;
+}
+
+.nightwait__kicker {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+
+.nightwait__title {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--text-h);
+}
+
+.nightwait__text {
+  max-width: 320px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.nightwait__timer {
+  margin-top: 6px;
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.nightwait__timer strong {
+  color: var(--text-h);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+@keyframes nightwait-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nightwait__moon {
+    animation: none;
+  }
+}

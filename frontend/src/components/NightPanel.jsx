@@ -3,9 +3,45 @@ import { getOtherPlayers } from '../api/notes'
 import { submitNightAction } from '../api/night'
 import './NightPanel.css'
 
-// Task 24: nocny panel Zdrajcy – wybór ofiary sabotażu.
-// Pokazujemy go tylko Zdrajcy i tylko w fazie nocy (decyduje o tym YourCard).
+// Teksty i wariant kolorystyczny panelu dla każdej roli z akcją nocną.
+// Task 24: Zdrajca (sabotaż), Task 27: Lekarz (ochrona) i Naukowiec (śledztwo).
+const ROLE_CONFIG = {
+  Traitor: {
+    tone: 'danger',
+    kicker: 'AKCJA ZDRAJCY',
+    title: 'WYBIERZ OFIARĘ',
+    hint: 'Wybrany gracz straci głos po sabotażu. Wybór możesz zatwierdzić tylko raz.',
+    listLabel: 'Lista możliwych ofiar',
+    confirm: 'ZATWIERDŹ OFIARĘ',
+    done: 'WYBÓR ZAPISANY',
+    error: 'Nie udało się zapisać wyboru ofiary.',
+  },
+  Doctor: {
+    tone: 'ok',
+    kicker: 'AKCJA LEKARZA',
+    title: 'WYBIERZ PACJENTA',
+    hint: 'Wybrany gracz będzie tej nocy chroniony przed sabotażem. Wybór możesz zatwierdzić tylko raz.',
+    listLabel: 'Lista graczy do ochrony',
+    confirm: 'ZATWIERDŹ OCHRONĘ',
+    done: 'OCHRONA ZAPISANA',
+    error: 'Nie udało się zapisać wyboru pacjenta.',
+  },
+  Scientist: {
+    tone: 'ok',
+    kicker: 'AKCJA NAUKOWCA',
+    title: 'WYBIERZ GRACZA DO BADANIA',
+    hint: 'Wynik śledztwa otrzymasz prywatnie po zakończeniu nocy. Wybór możesz zatwierdzić tylko raz.',
+    listLabel: 'Lista graczy do zbadania',
+    confirm: 'ZATWIERDŹ BADANIE',
+    done: 'BADANIE ZAPISANE',
+    error: 'Nie udało się zapisać wyboru gracza.',
+  },
+}
+
+// Nocny panel akcji – wybór celu przez rolę z akcją nocną.
+// Pokazujemy go tylko w fazie nocy i tylko rolom Zdrajca / Lekarz / Naukowiec (decyduje o tym YourCard).
 export default function NightPanel({
+  role = 'Traitor',
   roomCode,
   playerId,
   confirmedVictimId = null,
@@ -18,6 +54,9 @@ export default function NightPanel({
   const [localConfirmedId, setLocalConfirmedId] = useState(confirmedVictimId)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+
+  const cfg = ROLE_CONFIG[role] ?? ROLE_CONFIG.Traitor
+  const [serverMessage, setServerMessage] = useState('')
 
   const activeConfirmedId = confirmedVictimId ?? localConfirmedId
 
@@ -47,11 +86,12 @@ export default function NightPanel({
     setSending(true)
     setError('')
     try {
-      await submitNightAction({ roomCode, playerId, targetPlayerId: selectedId })
+      const result = await submitNightAction({ roomCode, playerId, targetPlayerId: selectedId })
+      setServerMessage(typeof result?.message === 'string' ? result.message : '')
       setLocalConfirmedId(selectedId)
       onVictimConfirmed?.(selectedId)
     } catch (err) {
-      setError(err.message || 'Nie udało się zapisać wyboru ofiary.')
+      setError(err.message || cfg.error)
     } finally {
       setSending(false)
     }
@@ -60,12 +100,12 @@ export default function NightPanel({
   const confirmed = players.find((p) => p.id === activeConfirmedId)
 
   return (
-    <section className="night" aria-labelledby="night-title">
-      <p className="night__kicker">AKCJA ZDRAJCY</p>
+    <section className={`night night--${cfg.tone}`} aria-labelledby="night-title">
+      <p className="night__kicker">{cfg.kicker}</p>
       <h2 id="night-title" className="night__title">
-        WYBIERZ OFIARĘ
+        {cfg.title}
       </h2>
-      <p className="night__hint">Wybrany gracz straci głos po sabotażu. Wybór możesz zatwierdzić tylko raz.</p>
+      <p className="night__hint">{cfg.hint}</p>
 
       {status === 'loading' && (
         <p className="night__status" role="status">
@@ -86,13 +126,14 @@ export default function NightPanel({
 
       {status === 'ready' && confirmed && (
         <p className="night__done" role="status">
-          WYBÓR ZAPISANY: <strong>{confirmed.nickname}</strong>
+          {cfg.done}: <strong>{confirmed.nickname}</strong>
+          {serverMessage && <span className="night__server-msg">{serverMessage}</span>}
         </p>
       )}
 
       {status === 'ready' && !confirmed && (
         <>
-          <ul className="night__list" role="radiogroup" aria-label="Lista możliwych ofiar">
+          <ul className="night__list" role="radiogroup" aria-label={cfg.listLabel}>
             {players.map((p) => {
               const active = selectedId === p.id
               return (
@@ -125,7 +166,7 @@ export default function NightPanel({
             disabled={!selectedId || sending}
             onClick={handleConfirm}
           >
-            {sending ? 'ZAPISYWANIE…' : 'ZATWIERDŹ OFIARĘ'}
+            {sending ? 'ZAPISYWANIE…' : cfg.confirm}
           </button>
         </>
       )}
