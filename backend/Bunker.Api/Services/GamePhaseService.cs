@@ -251,29 +251,40 @@ public class GamePhaseService : IGamePhaseService
         var (eventType, eventMessage) = BuildTransitionEvent(decision, maxDays, totalSeconds);
         await _eventService.AddEventForRoomAsync(room, eventType, eventMessage);
 
-        // Task 25: Rozstrzygnięcie nocnego sabotażu o świcie lub przywrócenie głosu po zakończeniu dnia
+        // Task 25 & 26: Rozstrzygnięcie całej Nocy (Zdrajca vs Lekarz + śledztwo Naukowca) lub przywrócenie głosu po dniu
         NightResolutionResultDto? nightResolution = null;
         IReadOnlyList<SilencedPlayerDto> restoredVoicePlayers = [];
 
-        if (decision.FromPhase == GamePhase.NightActions && decision.ToPhase == GamePhase.DayDiscussion)
+        if (decision.FromPhase == GamePhase.NightActions &&
+            (decision.ToPhase == GamePhase.DayDiscussion || decision.ToPhase == GamePhase.FinalVoting))
         {
             nightResolution = await _nightSabotageService.ResolveNightSabotageForRoomAsync(
                 room,
                 decision.FromDay,
-                decision.ToDay);
+                decision.ToDay,
+                applySilence: decision.ToPhase == GamePhase.DayDiscussion);
+
+            if (decision.ToPhase == GamePhase.FinalVoting)
+            {
+                _nightSabotageService.ClearPendingNightActions(room.Code);
+            }
         }
         else if (decision.FromPhase == GamePhase.Lobby ||
                  decision.ToPhase == GamePhase.NightActions ||
                  decision.ToPhase == GamePhase.FinalVoting ||
                  decision.ToPhase == GamePhase.Ended)
         {
+            if (decision.FromPhase == GamePhase.Lobby)
+            {
+                _nightSabotageService.ResetRoomNightState(room.Code);
+            }
+
             restoredVoicePlayers = await _nightSabotageService.RestoreSilencedPlayersForRoomAsync(
                 room,
                 decision.FromDay,
                 broadcast: true);
 
-            if (decision.FromPhase == GamePhase.Lobby ||
-                decision.ToPhase == GamePhase.FinalVoting ||
+            if (decision.ToPhase == GamePhase.FinalVoting ||
                 decision.ToPhase == GamePhase.Ended)
             {
                 _nightSabotageService.ClearPendingNightActions(room.Code);

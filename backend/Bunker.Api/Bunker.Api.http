@@ -211,3 +211,38 @@ Accept: application/json
 ### Ręcznie przywróć głos wyciszonym graczom w pokoju
 POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/clear-silence
 Accept: application/json
+
+### =========================================================================
+### TASK 26: Logika nocnych akcji Lekarza (ochrona) i Naukowca (śledztwo) oraz rozstrzyganie Nocy
+### =========================================================================
+
+@doctorPlayerId = 00000000-0000-0000-0000-000000000000
+@scientistPlayerId = 00000000-0000-0000-0000-000000000000
+
+### Lekarz wybiera gracza do ochrony w nocy (może chronić siebie, ale nie tę samą osobę dwie noce z rzędu)
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/doctor/protect
+Content-Type: application/json
+
+{
+  "playerId": "{{doctorPlayerId}}",
+  "targetPlayerId": "{{targetPlayerId}}"
+}
+
+### Naukowiec wybiera gracza do śledztwa w nocy (sprawdzenie Zdrajca / Niewinny + ukryta cecha)
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/scientist/investigate
+Content-Type: application/json
+
+{
+  "playerId": "{{scientistPlayerId}}",
+  "targetPlayerId": "{{targetPlayerId}}"
+}
+
+### Rozstrzygnij bieżącą Noc (Sabotaż vs Ochrona Lekarza + Śledztwo Naukowca) i przejdź do kolejnej fazy
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/resolve
+Content-Type: application/json
+
+{}
+
+### Pobierz prywatną historię wyników śledztwa Naukowca (tylko dla gracza z rolą Scientist)
+GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/scientist/{{scientistPlayerId}}/results
+Accept: application/json

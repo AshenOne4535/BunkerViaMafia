@@ -67,6 +67,12 @@ public class GameHub : Hub
         });
     }
 
+    public async Task SyncNightStatus(string roomCode, Guid? playerId = null)
+    {
+        var status = await _nightSabotageService.GetNightStatusAsync(roomCode, playerId);
+        await Clients.Caller.SendAsync("NightStatusSynced", status);
+    }
+
     public async Task LeaveRoomGroup(string roomCode)
     {
         var code = roomCode.ToUpper().Trim();
