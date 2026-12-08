@@ -21,6 +21,7 @@ builder.Services.AddScoped<IGamePhaseService, GamePhaseService>();
 builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<CardAssignmentService>();
 builder.Services.AddScoped<InvestigationService>();
+builder.Services.AddScoped<NightActionService>();
 builder.Services.AddHostedService<DiscussionTimerHostedService>();
 
 builder.Services.AddCors(options =>

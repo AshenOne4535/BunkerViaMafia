@@ -55,3 +55,13 @@ public enum InvestigationTag
     Useful = 4,      // Przydatny w bunkrze
     VoteOut = 5      // Do wyrzucenia
 }
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum NightActionType
+{
+    Skip = 0,        // Potwierdzenie gotowości / brak akcji (Ocalały)
+    Kill = 1,        // Sabotaż / pozbawienie głosu (Zdrajca)
+    Heal = 2,        // Ochrona medyczna (Lekarz)
+    Investigate = 3, // Śledztwo nocne (Naukowiec)
+    Block = 4        // Blokada akcji
+}
