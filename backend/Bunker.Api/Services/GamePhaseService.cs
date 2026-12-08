@@ -20,7 +20,8 @@ public record GamePhaseStateDto(
     GamePhase? DefaultNextPhase,
     IReadOnlyList<GamePhase> AllowedNextPhases,
     RoomTimerStateDto Timer,
-    IReadOnlyList<SilencedPlayerDto> SilencedPlayers
+    IReadOnlyList<SilencedPlayerDto> SilencedPlayers,
+    MorningReportDto? MorningReport = null
 );
 
 public record PhaseTransitionResultDto(
@@ -41,7 +42,8 @@ public record PhaseTransitionResultDto(
     DateTime ChangedAtUtc,
     IReadOnlyList<SilencedPlayerDto> SilencedPlayers,
     IReadOnlyList<SilencedPlayerDto> RestoredVoicePlayers,
-    NightResolutionResultDto? NightResolution = null
+    NightResolutionResultDto? NightResolution = null,
+    MorningReportDto? MorningReport = null
 );
 
 public interface IGamePhaseService
@@ -98,6 +100,7 @@ public class GamePhaseService : IGamePhaseService
         var maxDays = Math.Max(1, room.MaxDays);
         var currentDay = Math.Clamp(room.CurrentDay, 1, maxDays);
         var silencedPlayers = await _nightSabotageService.GetSilencedPlayersAsync(room.Code);
+        var morningReport = await _nightSabotageService.GetMorningReportAsync(room.Code);
 
         return new GamePhaseStateDto(
             room.Code,
@@ -113,7 +116,8 @@ public class GamePhaseService : IGamePhaseService
             GamePhaseStateMachine.GetDefaultNextPhase(room.CurrentPhase, currentDay, maxDays),
             GamePhaseStateMachine.GetAllowedTransitions(room.CurrentPhase, currentDay, maxDays),
             timer,
-            silencedPlayers
+            silencedPlayers,
+            morningReport
         );
     }
 
@@ -213,6 +217,10 @@ public class GamePhaseService : IGamePhaseService
         room.CurrentPhase = decision.ToPhase;
         room.CurrentDay = decision.ToDay;
 
+        var holdForMorningReport =
+            decision.FromPhase == GamePhase.NightActions &&
+            (decision.ToPhase == GamePhase.DayDiscussion || decision.ToPhase == GamePhase.FinalVoting);
+
         int totalSeconds;
         if (decision.ToPhase == GamePhase.Ended)
         {
@@ -221,6 +229,19 @@ public class GamePhaseService : IGamePhaseService
             room.PhaseEndsAtUtc = now;
             room.IsTimerPaused = false;
             room.PausedRemainingSeconds = 0;
+            _tracker.Remove(room.Code);
+        }
+        else if (holdForMorningReport)
+        {
+            // Task 30: Wstrzymujemy odliczanie nowego Dnia / Głosowania na czas wyświetlania „Raportu Porannego” na TV
+            totalSeconds = customDurationSeconds is > 0
+                ? Math.Clamp(customDurationSeconds.Value, 5, 3600)
+                : DiscussionTimerService.GetDefaultPhaseDurationSeconds(room);
+
+            room.PhaseStartedAtUtc = now;
+            room.PhaseEndsAtUtc = null;
+            room.IsTimerPaused = true;
+            room.PausedRemainingSeconds = totalSeconds;
             _tracker.Remove(room.Code);
         }
         else
@@ -251,18 +272,18 @@ public class GamePhaseService : IGamePhaseService
         var (eventType, eventMessage) = BuildTransitionEvent(decision, maxDays, totalSeconds);
         await _eventService.AddEventForRoomAsync(room, eventType, eventMessage);
 
-        // Task 25 & 26: Rozstrzygnięcie całej Nocy (Zdrajca vs Lekarz + śledztwo Naukowca) lub przywrócenie głosu po dniu
+        // Task 25, 26 & 30: Rozstrzygnięcie całej Nocy + Raport Poranny lub przywrócenie głosu po dniu
         NightResolutionResultDto? nightResolution = null;
         IReadOnlyList<SilencedPlayerDto> restoredVoicePlayers = [];
 
-        if (decision.FromPhase == GamePhase.NightActions &&
-            (decision.ToPhase == GamePhase.DayDiscussion || decision.ToPhase == GamePhase.FinalVoting))
+        if (holdForMorningReport)
         {
             nightResolution = await _nightSabotageService.ResolveNightSabotageForRoomAsync(
                 room,
                 decision.FromDay,
                 decision.ToDay,
-                applySilence: decision.ToPhase == GamePhase.DayDiscussion);
+                applySilence: decision.ToPhase == GamePhase.DayDiscussion,
+                nextPhase: decision.ToPhase);
 
             if (decision.ToPhase == GamePhase.FinalVoting)
             {
@@ -307,15 +328,22 @@ public class GamePhaseService : IGamePhaseService
             GamePhaseStateMachine.CanPerformNightActions(decision.ToPhase),
             GamePhaseStateMachine.CanVote(decision.ToPhase),
             GamePhaseStateMachine.GetDefaultNextPhase(decision.ToPhase, decision.ToDay, maxDays),
-            GamePhaseStateMachine.GetAllowedTransitions(decision.ToPhase, decision.ToDay, maxDays),
+            GamePhaseStateMachine.GetAllowedTransitions(room.CurrentPhase, decision.ToDay, maxDays),
             timerState,
             now,
             currentSilencedPlayers,
             restoredVoicePlayers,
-            nightResolution
+            nightResolution,
+            nightResolution?.MorningReport
         );
 
         await BroadcastPhaseChangeAsync(room.Code, result);
+
+        if (decision.ToPhase == GamePhase.NightActions)
+        {
+            await _nightSabotageService.BroadcastNightStartedAsync(room);
+        }
+
         return result;
     }
 

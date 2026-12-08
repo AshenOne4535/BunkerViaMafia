@@ -54,6 +54,54 @@ public sealed record ScientistInvestigationResultDto(
     DateTime ResolvedAtUtc
 );
 
+// Task 30: Zunifikowany prywatny wynik roli dostarczany przez SignalR po rozstrzygnięciu Nocy
+public sealed record PrivateNightRoleResultDto(
+    string RoomCode,
+    int NightDay,
+    int EffectiveOnDay,
+    SecretRole Role,
+    string EventType,     // "ScientistInvestigationResult" | "DoctorProtectionResult" | "TraitorSabotageResult"
+    string TitlePl,
+    string MessagePl,
+    string Tone,          // "ok" | "warn" | "danger"
+    Guid? TargetPlayerId,
+    string? TargetNickname,
+    bool? IsTraitor = null,
+    HiddenTraitHintDto? DiscoveredHiddenTrait = null,
+    bool? PreventedSabotage = null,
+    DateTime? CreatedAtUtc = null
+);
+
+// Task 30: Publiczny kontrakt „Raportu Porannego” dla ekranu Hosta (TV) — zero spoilerów ról i celów
+public sealed record MorningReportDto(
+    string RoomCode,
+    int Night,
+    int NextDay,
+    string NextPhase,     // "DayDiscussion" | "FinalVoting"
+    string Sabotage,      // "hit" | "blocked" | "none"
+    Guid? VictimId,
+    string? VictimNickname,
+    bool DoctorPresent,
+    bool DoctorActed,
+    bool ScientistPresent,
+    bool? ScientistUsed,
+    string SummaryMessage,
+    bool AwaitingHostAck,
+    DateTime ResolvedAtUtc
+);
+
+// Task 30: Postęp gotowości telefonów w fazie Nocy dla ekranu Hosta (TV)
+public sealed record NightProgressDto(
+    string RoomCode,
+    int NightDay,
+    int ReadyPhonesCount,
+    int TotalPlayersCount,
+    bool AllPhonesReady,
+    int SubmittedActionsCount,
+    int ExpectedActionsCount,
+    bool AllNightActionsSubmitted
+);
+
 public sealed record DoctorProtectionOutcome(
     Guid DoctorPlayerId,
     Guid ProtectedPlayerId,
@@ -86,7 +134,7 @@ public static class SabotageResolutionEngine
     public static NightResolutionDecision ResolveNight(
         int nightDay,
         int effectiveOnDay,
-        IReadOnlyCollection<NightActionRecord> actions)
+        IReadOnlyList<NightActionRecord> actions)
     {
         var sabotageActions = actions
             .Where(a => a.Kind == NightActionKind.Sabotage)
@@ -121,12 +169,12 @@ public static class SabotageResolutionEngine
             );
         }
 
-        // Gdy w pokoju jest kilku Zdrajców (7-8 graczy), wybieramy cel z największą liczbą wskazań;
-        // przy remisie decyduje najpóźniejszy zatwierdzony wybór.
+        // Przy wielu Zdrajcach (8+ graczy) decyduje większość głosów,
+        // a przy remisie wygrywa wcześniej zatwierdzony cel (deterministyczny tie-breaker).
         var winningGroup = sabotageActions
             .GroupBy(a => a.TargetPlayerId)
             .OrderByDescending(g => g.Count())
-            .ThenByDescending(g => g.Max(a => a.SubmittedAtUtc))
+            .ThenBy(g => g.Min(a => a.SubmittedAtUtc))
             .First();
 
         var chosenVictimId = winningGroup.Key;
@@ -174,13 +222,15 @@ public static class SabotageResolutionEngine
 }
 
 /// <summary>
-/// Task 25 &amp; Task 26: Bezpieczny wątkowo magazyn bieżących akcji nocnych,
-/// historii ochrony Lekarza, prywatnych wyników śledztwa Naukowca oraz metadanych wyciszenia.
-/// Stan samego wyciszenia (Player.IsSilenced) jest dodatkowo zapisywany w bazie PostgreSQL.
+/// Task 25, 26 &amp; 30: Bezpieczny wątkowo magazyn bieżących akcji nocnych, gotowości telefonów,
+/// historii ochrony Lekarza, prywatnych wyników ról, Raportu Porannego oraz metadanych wyciszenia.
 /// </summary>
 public sealed class NightSabotageTracker
 {
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<Guid, NightActionRecord>> _pendingNightActions =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<Guid, DateTime>> _readyPhones =
         new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<Guid, ActiveSilenceRecord>> _activeSilences =
@@ -194,15 +244,47 @@ public sealed class NightSabotageTracker
     private readonly ConcurrentDictionary<string, List<ScientistInvestigationResultDto>> _scientistInvestigations =
         new(StringComparer.OrdinalIgnoreCase);
 
+    // Prywatne wyniki ról (Lekarz, Zdrajca, Naukowiec) per pokój (key: "ROOM:PLAYER_GUID" -> lista wyników)
+    private readonly ConcurrentDictionary<string, List<PrivateNightRoleResultDto>> _privateRoleResults =
+        new(StringComparer.OrdinalIgnoreCase);
+
     // Publiczne podsumowanie ostatniej rozstrzygniętej nocy per pokój (bez spoilerów ról)
     private readonly ConcurrentDictionary<string, NightResolutionResultDto> _lastResolution =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    // Task 30: Bieżący „Raport Poranny” per pokój (z flagą AwaitingHostAck dla ekranu TV)
+    private readonly ConcurrentDictionary<string, MorningReportDto> _morningReports =
         new(StringComparer.OrdinalIgnoreCase);
 
     public bool TryRecordAction(string roomCode, int nightDay, NightActionRecord action)
     {
         var key = BuildNightKey(roomCode, nightDay);
         var nightMap = _pendingNightActions.GetOrAdd(key, _ => new ConcurrentDictionary<Guid, NightActionRecord>());
-        return nightMap.TryAdd(action.ActorPlayerId, action);
+        var added = nightMap.TryAdd(action.ActorPlayerId, action);
+        if (added)
+        {
+            MarkPhoneReady(roomCode, nightDay, action.ActorPlayerId, action.SubmittedAtUtc);
+        }
+        return added;
+    }
+
+    public bool MarkPhoneReady(string roomCode, int nightDay, Guid playerId, DateTime readyAtUtc)
+    {
+        var key = BuildNightKey(roomCode, nightDay);
+        var readyMap = _readyPhones.GetOrAdd(key, _ => new ConcurrentDictionary<Guid, DateTime>());
+        return readyMap.TryAdd(playerId, readyAtUtc);
+    }
+
+    public bool IsPhoneReady(string roomCode, int nightDay, Guid playerId)
+    {
+        var key = BuildNightKey(roomCode, nightDay);
+        return _readyPhones.TryGetValue(key, out var readyMap) && readyMap.ContainsKey(playerId);
+    }
+
+    public int GetReadyPhonesCount(string roomCode, int nightDay)
+    {
+        var key = BuildNightKey(roomCode, nightDay);
+        return _readyPhones.TryGetValue(key, out var readyMap) ? readyMap.Count : 0;
     }
 
     public IReadOnlyList<NightActionRecord> GetNightActions(string roomCode, int nightDay)
@@ -218,6 +300,7 @@ public sealed class NightSabotageTracker
     public IReadOnlyList<NightActionRecord> ConsumeNightActions(string roomCode, int nightDay)
     {
         var key = BuildNightKey(roomCode, nightDay);
+        _readyPhones.TryRemove(key, out _);
         if (_pendingNightActions.TryRemove(key, out var nightMap))
         {
             return nightMap.Values.ToArray();
@@ -233,6 +316,13 @@ public sealed class NightSabotageTracker
             if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             {
                 _pendingNightActions.TryRemove(key, out _);
+            }
+        }
+        foreach (var key in _readyPhones.Keys)
+        {
+            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                _readyPhones.TryRemove(key, out _);
             }
         }
     }
@@ -282,6 +372,29 @@ public sealed class NightSabotageTracker
         return history.Any(r => r.TargetPlayerId == targetPlayerId);
     }
 
+    public void AddPrivateRoleResult(string roomCode, Guid playerId, PrivateNightRoleResultDto result)
+    {
+        var key = BuildPlayerKey(roomCode, playerId);
+        var list = _privateRoleResults.GetOrAdd(key, _ => new List<PrivateNightRoleResultDto>());
+        lock (list)
+        {
+            list.Add(result);
+        }
+    }
+
+    public IReadOnlyList<PrivateNightRoleResultDto> GetPrivateRoleResults(string roomCode, Guid playerId)
+    {
+        var key = BuildPlayerKey(roomCode, playerId);
+        if (_privateRoleResults.TryGetValue(key, out var list))
+        {
+            lock (list)
+            {
+                return list.ToArray();
+            }
+        }
+        return [];
+    }
+
     public void SetLastResolution(string roomCode, NightResolutionResultDto resolution)
     {
         _lastResolution[roomCode.ToUpperInvariant()] = resolution;
@@ -291,6 +404,29 @@ public sealed class NightSabotageTracker
     {
         _lastResolution.TryGetValue(roomCode.ToUpperInvariant(), out var res);
         return res;
+    }
+
+    public void SetMorningReport(string roomCode, MorningReportDto report)
+    {
+        _morningReports[roomCode.ToUpperInvariant()] = report;
+    }
+
+    public MorningReportDto? GetMorningReport(string roomCode)
+    {
+        _morningReports.TryGetValue(roomCode.ToUpperInvariant(), out var report);
+        return report;
+    }
+
+    public MorningReportDto? AcknowledgeMorningReport(string roomCode)
+    {
+        var key = roomCode.ToUpperInvariant();
+        if (_morningReports.TryGetValue(key, out var existing))
+        {
+            var updated = existing with { AwaitingHostAck = false };
+            _morningReports[key] = updated;
+            return updated;
+        }
+        return null;
     }
 
     public void SetSilenced(string roomCode, ActiveSilenceRecord record)
@@ -320,6 +456,7 @@ public sealed class NightSabotageTracker
         ClearPendingActionsForRoom(roomCode);
         ClearSilenced(roomCode);
         _lastResolution.TryRemove(roomCode.ToUpperInvariant(), out _);
+        _morningReports.TryRemove(roomCode.ToUpperInvariant(), out _);
 
         var prefix = $"{roomCode.ToUpperInvariant()}:";
         foreach (var key in _doctorLastProtection.Keys)
@@ -332,6 +469,12 @@ public sealed class NightSabotageTracker
         {
             if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 _scientistInvestigations.TryRemove(key, out _);
+        }
+
+        foreach (var key in _privateRoleResults.Keys)
+        {
+            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                _privateRoleResults.TryRemove(key, out _);
         }
     }
 

@@ -26,7 +26,21 @@ public record SubmitNightActionResultDto(
     DateTime SubmittedAtUtc,
     int SubmittedActionsCount,
     int ExpectedActionsCount,
-    bool AllNightActionsSubmitted
+    bool AllNightActionsSubmitted,
+    int ReadyPhonesCount = 0,
+    int TotalPlayersCount = 0,
+    bool AllPhonesReady = false
+);
+
+public record ConfirmNightReadyResultDto(
+    string RoomCode,
+    int NightDay,
+    Guid PlayerId,
+    string Message,
+    DateTime ReadyAtUtc,
+    int ReadyPhonesCount,
+    int TotalPlayersCount,
+    bool AllPhonesReady
 );
 
 public record NightResolutionResultDto(
@@ -40,7 +54,8 @@ public record NightResolutionResultDto(
     string SummaryMessage,
     bool DoctorActed = false,
     bool ScientistActed = false,
-    DateTime? ResolvedAtUtc = null
+    DateTime? ResolvedAtUtc = null,
+    MorningReportDto? MorningReport = null
 );
 
 public record MyNightActionDto(
@@ -62,7 +77,13 @@ public record NightStatusDto(
     IReadOnlyList<Guid> BlockedTargetIds,
     IReadOnlyList<ScientistInvestigationResultDto> MyInvestigationHistory,
     IReadOnlyList<SilencedPlayerDto> SilencedPlayers,
-    NightResolutionResultDto? LastNightResolution
+    NightResolutionResultDto? LastNightResolution,
+    int ReadyPhonesCount = 0,
+    int TotalPlayersCount = 0,
+    bool AllPhonesReady = false,
+    bool IsMyPhoneReady = false,
+    MorningReportDto? MorningReport = null,
+    IReadOnlyList<PrivateNightRoleResultDto>? MyPrivateRoleResults = null
 );
 
 public record PlayerSilenceStatusDto(
@@ -86,11 +107,21 @@ public interface INightSabotageService
         Guid playerId,
         Guid targetPlayerId,
         SecretRole? requiredRole = null);
+    Task<ConfirmNightReadyResultDto> ConfirmNightReadyAsync(
+        string roomCode,
+        Guid playerId);
+    Task BroadcastNightStartedAsync(Room room);
     Task<NightResolutionResultDto> ResolveNightSabotageForRoomAsync(
         Room room,
         int nightDay,
         int effectiveOnDay,
-        bool applySilence = true);
+        bool applySilence = true,
+        GamePhase nextPhase = GamePhase.DayDiscussion);
+    Task<MorningReportDto?> GetMorningReportAsync(string roomCode);
+    MorningReportDto? AcknowledgeMorningReport(string roomCode);
+    Task<IReadOnlyList<PrivateNightRoleResultDto>> GetPrivateRoleResultsAsync(
+        string roomCode,
+        Guid playerId);
     Task<IReadOnlyList<SilencedPlayerDto>> RestoreSilencedPlayersForRoomAsync(
         Room room,
         int endedDay,
@@ -165,8 +196,7 @@ public class NightSabotageService : INightSabotageService
                 break;
 
             case SecretRole.Doctor:
-                // Lekarz może chronić dowolnego gracza (w tym siebie), ale nie tego samego dwie noce z rzędu
-                var previousTargetId = _tracker.GetDoctorPreviousNightTarget(room.Code, actor.Id, room.CurrentDay);
+                var previousTargetId = await GetDoctorPreviousNightTargetWithDbFallbackAsync(room, actor.Id);
                 if (previousTargetId.HasValue && previousTargetId.Value == target.Id)
                     throw new InvalidOperationException("Lekarz nie może chronić tego samego gracza dwie noce z rzędu.");
 
@@ -177,7 +207,7 @@ public class NightSabotageService : INightSabotageService
                 if (playerId == targetPlayerId)
                     throw new InvalidOperationException("Naukowiec nie może przeprowadzić śledztwa wobec samego siebie.");
 
-                if (_tracker.HasScientistInvestigatedTarget(room.Code, actor.Id, target.Id))
+                if (await HasScientistInvestigatedTargetWithDbFallbackAsync(room, actor.Id, target.Id))
                     throw new InvalidOperationException($"Gracz {target.Nickname} został już wcześniej zbadany w trakcie Twojego śledztwa.");
 
                 actionKind = NightActionKind.Investigate;
@@ -201,7 +231,10 @@ public class NightSabotageService : INightSabotageService
             throw new InvalidOperationException("W tej nocy już zatwierdziłeś swój wybór — nie można go zmienić.");
         }
 
-        // Jeśli w pokoju jest kilku Zdrajców, informujemy wyłącznie pozostałych Zdrajców na ich telefony
+        // Task 29 & 30: Trwały zapis akcji nocnej w tabeli NightActions (PostgreSQL)
+        await UpsertDbNightActionAsync(room.Id, room.CurrentDay, actor.Id, target.Id, MapToDbActionType(actionKind), now);
+
+        // Jeśli w pokoju jest kilku Zdrajców (8+ graczy), informujemy wyłącznie pozostałych Zdrajców
         if (actionKind == NightActionKind.Sabotage)
         {
             var fellowTraitors = room.Players
@@ -222,19 +255,7 @@ public class NightSabotageService : INightSabotageService
             }
         }
 
-        var submittedCount = _tracker.GetNightActions(room.Code, room.CurrentDay).Count;
-        var expectedCount = CountExpectedNightActors(room);
-        var allSubmitted = expectedCount > 0 && submittedCount >= expectedCount;
-
-        // Publiczne powiadomienie o postępie nocy (bez zdradzania ról ani celów)
-        await _hubContext.Clients.Group(room.Code).SendAsync("NightProgressUpdated", new
-        {
-            roomCode = room.Code,
-            nightDay = room.CurrentDay,
-            submittedActionsCount = submittedCount,
-            expectedActionsCount = expectedCount,
-            allNightActionsSubmitted = allSubmitted
-        });
+        var progress = await BroadcastNightProgressAsync(room);
 
         var confirmationMessage = actionKind switch
         {
@@ -258,19 +279,75 @@ public class NightSabotageService : INightSabotageService
             target.Nickname,
             confirmationMessage,
             now,
-            submittedCount,
-            expectedCount,
-            allSubmitted
+            progress.SubmittedActionsCount,
+            progress.ExpectedActionsCount,
+            progress.AllNightActionsSubmitted,
+            progress.ReadyPhonesCount,
+            progress.TotalPlayersCount,
+            progress.AllPhonesReady
         );
+    }
+
+    // Task 30: Potwierdzenie ekranu Nocy przez Ocalałego (bez akcji specjalnej, ale licznik gotowych telefonów na TV nie zdradza ról)
+    public async Task<ConfirmNightReadyResultDto> ConfirmNightReadyAsync(string roomCode, Guid playerId)
+    {
+        if (playerId == Guid.Empty)
+            throw new InvalidOperationException("Identyfikator gracza jest wymagany.");
+
+        var room = await GetRequiredRoomWithPlayersAsync(roomCode);
+
+        if (room.CurrentPhase != GamePhase.NightActions)
+            throw new InvalidOperationException("Potwierdzenie gotowości jest dostępne wyłącznie podczas fazy Nocy.");
+
+        var player = room.Players.FirstOrDefault(p => p.Id == playerId);
+        if (player == null)
+            throw new InvalidOperationException("Gracz nie należy do tego pokoju.");
+
+        if (SabotageResolutionEngine.IsActiveNightRole(player.Role))
+        {
+            throw new InvalidOperationException("Twoja rola posiada akcję nocną — wybierz i zatwierdź cel na panelu roli.");
+        }
+
+        var now = DateTime.UtcNow;
+        _tracker.MarkPhoneReady(room.Code, room.CurrentDay, player.Id, now);
+
+        await UpsertDbNightActionAsync(room.Id, room.CurrentDay, player.Id, targetPlayerId: null, NightActionType.Skip, now);
+
+        var progress = await BroadcastNightProgressAsync(room);
+
+        return new ConfirmNightReadyResultDto(
+            room.Code,
+            room.CurrentDay,
+            player.Id,
+            "Gotowość potwierdzona. Czekaj na zakończenie nocy.",
+            now,
+            progress.ReadyPhonesCount,
+            progress.TotalPlayersCount,
+            progress.AllPhonesReady
+        );
+    }
+
+    public async Task BroadcastNightStartedAsync(Room room)
+    {
+        _tracker.AcknowledgeMorningReport(room.Code);
+        await BroadcastNightProgressAsync(room);
     }
 
     public async Task<NightResolutionResultDto> ResolveNightSabotageForRoomAsync(
         Room room,
         int nightDay,
         int effectiveOnDay,
-        bool applySilence = true)
+        bool applySilence = true,
+        GamePhase nextPhase = GamePhase.DayDiscussion)
     {
         var actions = _tracker.ConsumeNightActions(room.Code, nightDay);
+
+        // Fallback do PostgreSQL (Task 29), jeśli serwer zrestartował się w trakcie fazy Nocy
+        if (actions.Count == 0)
+        {
+            actions = await LoadUnresolvedActionsFromDbAsync(room, nightDay);
+        }
+
         var decision = SabotageResolutionEngine.ResolveNight(nightDay, effectiveOnDay, actions);
 
         // Zawsze zaczynamy nowy etap od czystego stanu wyciszeń przed nałożeniem wyniku bieżącej nocy
@@ -308,9 +385,18 @@ public class NightSabotageService : INightSabotageService
             }
         }
 
+        // Task 29: Oznaczamy akcje nocne tej rundy w PostgreSQL jako rozstrzygnięte
+        var dbActions = await _db.NightActions
+            .Where(na => na.RoomId == room.Id && na.RoundNumber == nightDay && !na.IsResolved)
+            .ToListAsync();
+        foreach (var dbAction in dbActions)
+        {
+            dbAction.IsResolved = true;
+        }
+
         await _db.SaveChangesAsync();
 
-        // 3. Rozstrzygamy śledztwo Naukowca (prywatny raport: czy cel jest Zdrajcą + opcjonalna wskazówka ukrytej cechy)
+        // 3. Rozstrzygamy śledztwo Naukowca (prywatny raport: czy cel jest Zdrajcą + ukryta cecha)
         var investigationReports = await ResolveScientistInvestigationsAsync(
             room,
             nightDay,
@@ -318,10 +404,13 @@ public class NightSabotageService : INightSabotageService
             decision.InvestigationRequests,
             now);
 
-        // 4. Prywatne powiadomienia dla Lekarza (czy ochrona zadziałała)
-        await NotifyDoctorsAsync(room, nightDay, effectiveOnDay, decision.DoctorOutcomes);
+        // 4. Prywatne powiadomienia SignalR dla Lekarza (czy ochrona zadziałała)
+        await NotifyDoctorsAsync(room, nightDay, effectiveOnDay, decision.DoctorOutcomes, now);
 
-        // 5. Publiczne zdarzenie w Feedzie + powiadomienia SignalR o wyniku nocy (bez ujawniania ról!)
+        // 5. Prywatne powiadomienia SignalR dla Zdrajców (czy sabotaż się powiódł lub został zablokowany)
+        await NotifyTraitorsAsync(room, nightDay, effectiveOnDay, decision, silencedVictim, now);
+
+        // 6. Publiczne zdarzenie w Feedzie + „Raport Poranny” SignalR (bez ujawniania ról!)
         string summaryMessage;
         var silencedList = new List<SilencedPlayerDto>();
         var effectiveOutcome = !applySilence && decision.Outcome == NightResolutionOutcome.PlayerSilenced
@@ -403,6 +492,37 @@ public class NightSabotageService : INightSabotageService
             );
         }
 
+        var sabotageCode = effectiveOutcome switch
+        {
+            NightResolutionOutcome.PlayerSilenced => "hit",
+            NightResolutionOutcome.SavedByDoctor => "blocked",
+            _ => "none"
+        };
+
+        var doctorPresent = room.Players.Any(p => p.Role == SecretRole.Doctor);
+        var scientistPresent = room.Players.Any(p => p.Role == SecretRole.Scientist);
+        var doctorActed = decision.DoctorOutcomes.Count > 0;
+        var scientistActed = investigationReports.Count > 0;
+
+        var morningReport = new MorningReportDto(
+            RoomCode: room.Code,
+            Night: nightDay,
+            NextDay: effectiveOnDay,
+            NextPhase: nextPhase.ToString(),
+            Sabotage: sabotageCode,
+            VictimId: silencedVictim?.Id,
+            VictimNickname: silencedVictim?.Nickname,
+            DoctorPresent: doctorPresent,
+            DoctorActed: doctorActed,
+            ScientistPresent: scientistPresent,
+            ScientistUsed: scientistPresent ? scientistActed : null,
+            SummaryMessage: summaryMessage,
+            AwaitingHostAck: true,
+            ResolvedAtUtc: now
+        );
+
+        _tracker.SetMorningReport(room.Code, morningReport);
+
         var resolutionDto = new NightResolutionResultDto(
             room.Code,
             effectiveOutcome,
@@ -412,9 +532,10 @@ public class NightSabotageService : INightSabotageService
             silencedVictim?.Nickname,
             decision.WasBlockedByDoctor,
             summaryMessage,
-            DoctorActed: decision.DoctorOutcomes.Count > 0,
-            ScientistActed: investigationReports.Count > 0,
-            ResolvedAtUtc: now
+            DoctorActed: doctorActed,
+            ScientistActed: scientistActed,
+            ResolvedAtUtc: now,
+            MorningReport: morningReport
         );
 
         _tracker.SetLastResolution(room.Code, resolutionDto);
@@ -426,10 +547,39 @@ public class NightSabotageService : INightSabotageService
             silencedPlayers = silencedList
         });
 
-        // Publiczne powiadomienie o rozstrzygnięciu nocy (bez spoilerów ról Lekarza i Naukowca)
+        // Publiczne powiadomienia SignalR dla TV oraz smartfonów (bez spoilerów ról!)
         await _hubContext.Clients.Group(room.Code).SendAsync("NightResolved", resolutionDto);
+        await _hubContext.Clients.Group(room.Code).SendAsync("MorningReportReady", morningReport);
 
         return resolutionDto;
+    }
+
+    public async Task<MorningReportDto?> GetMorningReportAsync(string roomCode)
+    {
+        var room = await GetRequiredRoomWithPlayersAsync(roomCode, asNoTracking: true);
+        return _tracker.GetMorningReport(room.Code);
+    }
+
+    public MorningReportDto? AcknowledgeMorningReport(string roomCode)
+    {
+        if (string.IsNullOrWhiteSpace(roomCode))
+            return null;
+        return _tracker.AcknowledgeMorningReport(roomCode.ToUpper().Trim());
+    }
+
+    public async Task<IReadOnlyList<PrivateNightRoleResultDto>> GetPrivateRoleResultsAsync(
+        string roomCode,
+        Guid playerId)
+    {
+        if (playerId == Guid.Empty)
+            throw new InvalidOperationException("Identyfikator gracza jest wymagany.");
+
+        var room = await GetRequiredRoomWithPlayersAsync(roomCode, asNoTracking: true);
+        var player = room.Players.FirstOrDefault(p => p.Id == playerId);
+        if (player == null)
+            throw new InvalidOperationException("Gracz nie został znaleziony w tym pokoju.");
+
+        return _tracker.GetPrivateRoleResults(room.Code, player.Id);
     }
 
     public async Task<IReadOnlyList<SilencedPlayerDto>> RestoreSilencedPlayersForRoomAsync(
@@ -524,15 +674,21 @@ public class NightSabotageService : INightSabotageService
         var actions = _tracker.GetNightActions(room.Code, room.CurrentDay);
         var expectedCount = CountExpectedNightActors(room);
         var allSubmitted = expectedCount > 0 && actions.Count >= expectedCount;
+        var readyPhonesCount = _tracker.GetReadyPhonesCount(room.Code, room.CurrentDay);
+        var totalPlayersCount = room.Players.Count;
+        var allPhonesReady = totalPlayersCount > 0 && readyPhonesCount >= totalPlayersCount;
         var silenced = BuildSilencedDtos(room);
 
         MyNightActionDto? myAction = null;
+        var isMyPhoneReady = false;
         var blockedTargets = new List<Guid>();
         IReadOnlyList<ScientistInvestigationResultDto> myInvestigations = [];
+        IReadOnlyList<PrivateNightRoleResultDto> myPrivateResults = [];
 
         if (playerId.HasValue)
         {
             var actor = room.Players.FirstOrDefault(p => p.Id == playerId.Value);
+            isMyPhoneReady = _tracker.IsPhoneReady(room.Code, room.CurrentDay, playerId.Value);
 
             var own = actions.FirstOrDefault(a => a.ActorPlayerId == playerId.Value);
             if (own != null)
@@ -544,11 +700,13 @@ public class NightSabotageService : INightSabotageService
                     target?.Nickname ?? "Nieznany gracz",
                     own.SubmittedAtUtc
                 );
+                isMyPhoneReady = true;
             }
 
             if (actor != null)
             {
-                blockedTargets = ComputeBlockedTargets(room, actor);
+                blockedTargets = await ComputeBlockedTargetsAsync(room, actor);
+                myPrivateResults = _tracker.GetPrivateRoleResults(room.Code, actor.Id);
                 if (actor.Role == SecretRole.Scientist)
                 {
                     myInvestigations = _tracker.GetScientistInvestigations(room.Code, actor.Id);
@@ -568,7 +726,13 @@ public class NightSabotageService : INightSabotageService
             blockedTargets,
             myInvestigations,
             silenced,
-            _tracker.GetLastResolution(room.Code)
+            _tracker.GetLastResolution(room.Code),
+            readyPhonesCount,
+            totalPlayersCount,
+            allPhonesReady,
+            isMyPhoneReady,
+            _tracker.GetMorningReport(room.Code),
+            myPrivateResults
         );
     }
 
@@ -644,6 +808,154 @@ public class NightSabotageService : INightSabotageService
         _tracker.ResetRoomState(roomCode);
     }
 
+    private async Task<NightProgressDto> BroadcastNightProgressAsync(Room room)
+    {
+        var submittedCount = _tracker.GetNightActions(room.Code, room.CurrentDay).Count;
+        var expectedCount = CountExpectedNightActors(room);
+        var allSubmitted = expectedCount > 0 && submittedCount >= expectedCount;
+
+        var readyPhonesCount = _tracker.GetReadyPhonesCount(room.Code, room.CurrentDay);
+        var totalPlayersCount = room.Players.Count;
+        var allPhonesReady = totalPlayersCount > 0 && readyPhonesCount >= totalPlayersCount;
+
+        var progress = new NightProgressDto(
+            room.Code,
+            room.CurrentDay,
+            readyPhonesCount,
+            totalPlayersCount,
+            allPhonesReady,
+            submittedCount,
+            expectedCount,
+            allSubmitted
+        );
+
+        await _hubContext.Clients.Group(room.Code).SendAsync("NightProgressUpdated", progress);
+        return progress;
+    }
+
+    private async Task UpsertDbNightActionAsync(
+        Guid roomId,
+        int roundNumber,
+        Guid actorPlayerId,
+        Guid? targetPlayerId,
+        NightActionType actionType,
+        DateTime now)
+    {
+        var existing = await _db.NightActions.FirstOrDefaultAsync(na =>
+            na.RoomId == roomId &&
+            na.RoundNumber == roundNumber &&
+            na.ActorPlayerId == actorPlayerId);
+
+        if (existing == null)
+        {
+            _db.NightActions.Add(new NightAction
+            {
+                RoomId = roomId,
+                RoundNumber = roundNumber,
+                ActorPlayerId = actorPlayerId,
+                TargetPlayerId = targetPlayerId,
+                ActionType = actionType,
+                IsResolved = false,
+                CreatedAt = now
+            });
+        }
+        else
+        {
+            existing.TargetPlayerId = targetPlayerId;
+            existing.ActionType = actionType;
+            existing.IsResolved = false;
+            existing.CreatedAt = now;
+        }
+
+        await _db.SaveChangesAsync();
+    }
+
+    private async Task<IReadOnlyList<NightActionRecord>> LoadUnresolvedActionsFromDbAsync(Room room, int nightDay)
+    {
+        var dbActions = await _db.NightActions
+            .AsNoTracking()
+            .Where(na =>
+                na.RoomId == room.Id &&
+                na.RoundNumber == nightDay &&
+                !na.IsResolved &&
+                na.ActionType != NightActionType.Skip &&
+                na.TargetPlayerId != null)
+            .ToListAsync();
+
+        var records = new List<NightActionRecord>();
+        foreach (var dbAction in dbActions)
+        {
+            var actor = room.Players.FirstOrDefault(p => p.Id == dbAction.ActorPlayerId);
+            if (actor == null || dbAction.TargetPlayerId == null)
+                continue;
+
+            var kind = dbAction.ActionType switch
+            {
+                NightActionType.Kill => NightActionKind.Sabotage,
+                NightActionType.Heal => NightActionKind.Protect,
+                NightActionType.Investigate => NightActionKind.Investigate,
+                _ => (NightActionKind?)null
+            };
+
+            if (kind.HasValue)
+            {
+                records.Add(new NightActionRecord(
+                    actor.Id,
+                    actor.Role,
+                    kind.Value,
+                    dbAction.TargetPlayerId.Value,
+                    dbAction.CreatedAt
+                ));
+            }
+        }
+
+        return records;
+    }
+
+    private static NightActionType MapToDbActionType(NightActionKind kind) => kind switch
+    {
+        NightActionKind.Sabotage => NightActionType.Kill,
+        NightActionKind.Protect => NightActionType.Heal,
+        NightActionKind.Investigate => NightActionType.Investigate,
+        _ => NightActionType.Skip
+    };
+
+    private async Task<Guid?> GetDoctorPreviousNightTargetWithDbFallbackAsync(Room room, Guid doctorPlayerId)
+    {
+        var inMemory = _tracker.GetDoctorPreviousNightTarget(room.Code, doctorPlayerId, room.CurrentDay);
+        if (inMemory.HasValue || room.CurrentDay <= 1)
+            return inMemory;
+
+        var prevDb = await _db.NightActions
+            .AsNoTracking()
+            .Where(na =>
+                na.RoomId == room.Id &&
+                na.RoundNumber == room.CurrentDay - 1 &&
+                na.ActorPlayerId == doctorPlayerId &&
+                na.ActionType == NightActionType.Heal)
+            .Select(na => na.TargetPlayerId)
+            .FirstOrDefaultAsync();
+
+        return prevDb;
+    }
+
+    private async Task<bool> HasScientistInvestigatedTargetWithDbFallbackAsync(
+        Room room,
+        Guid scientistPlayerId,
+        Guid targetPlayerId)
+    {
+        if (_tracker.HasScientistInvestigatedTarget(room.Code, scientistPlayerId, targetPlayerId))
+            return true;
+
+        return await _db.NightActions
+            .AsNoTracking()
+            .AnyAsync(na =>
+                na.RoomId == room.Id &&
+                na.ActorPlayerId == scientistPlayerId &&
+                na.TargetPlayerId == targetPlayerId &&
+                na.ActionType == NightActionType.Investigate);
+    }
+
     private async Task<List<ScientistInvestigationResultDto>> ResolveScientistInvestigationsAsync(
         Room room,
         int nightDay,
@@ -709,7 +1021,24 @@ public class NightSabotageService : INightSabotageService
                 now
             );
 
+            var privateResult = new PrivateNightRoleResultDto(
+                room.Code,
+                nightDay,
+                effectiveOnDay,
+                SecretRole.Scientist,
+                "ScientistInvestigationResult",
+                $"RAPORT ŚLEDZTWA (NOC {nightDay})",
+                summary,
+                isTraitor ? "danger" : "ok",
+                target.Id,
+                target.Nickname,
+                IsTraitor: isTraitor,
+                DiscoveredHiddenTrait: traitHint,
+                CreatedAtUtc: now
+            );
+
             _tracker.AddScientistInvestigation(room.Code, report);
+            _tracker.AddPrivateRoleResult(room.Code, scientist.Id, privateResult);
             results.Add(report);
 
             // Prywatna dostawa wyniku śledztwa wyłącznie na telefon Naukowca
@@ -717,6 +1046,8 @@ public class NightSabotageService : INightSabotageService
             {
                 await _hubContext.Clients.Client(scientist.ConnectionId)
                     .SendAsync("ScientistInvestigationResult", report);
+                await _hubContext.Clients.Client(scientist.ConnectionId)
+                    .SendAsync("PrivateNightRoleResult", privateResult);
             }
         }
 
@@ -727,33 +1058,131 @@ public class NightSabotageService : INightSabotageService
         Room room,
         int nightDay,
         int effectiveOnDay,
-        IReadOnlyList<DoctorProtectionOutcome> doctorOutcomes)
+        IReadOnlyList<DoctorProtectionOutcome> doctorOutcomes,
+        DateTime now)
     {
         foreach (var outcome in doctorOutcomes)
         {
             var doctor = room.Players.FirstOrDefault(p => p.Id == outcome.DoctorPlayerId);
             var target = room.Players.FirstOrDefault(p => p.Id == outcome.ProtectedPlayerId);
-            if (doctor == null || target == null || string.IsNullOrEmpty(doctor.ConnectionId))
+            if (doctor == null || target == null)
                 continue;
 
             var message = outcome.PreventedSabotage
                 ? $"Twoja ochrona zadziałała! Uchroniłeś gracza {target.Nickname} przed sabotażem Zdrajcy w Nocy {nightDay}."
                 : $"Noc {nightDay} minęła spokojnie — gracz {target.Nickname} nie był tej nocy celem sabotażu.";
 
-            await _hubContext.Clients.Client(doctor.ConnectionId).SendAsync("DoctorProtectionResult", new
-            {
-                roomCode = room.Code,
+            var privateResult = new PrivateNightRoleResultDto(
+                room.Code,
                 nightDay,
                 effectiveOnDay,
-                protectedPlayerId = target.Id,
-                protectedNickname = target.Nickname,
-                preventedSabotage = outcome.PreventedSabotage,
-                message
-            });
+                SecretRole.Doctor,
+                "DoctorProtectionResult",
+                outcome.PreventedSabotage
+                    ? $"OCHRONA SKUTECZNA (NOC {nightDay})"
+                    : $"RAPORT MEDYCZNY (NOC {nightDay})",
+                message,
+                "ok",
+                target.Id,
+                target.Nickname,
+                PreventedSabotage: outcome.PreventedSabotage,
+                CreatedAtUtc: now
+            );
+
+            _tracker.AddPrivateRoleResult(room.Code, doctor.Id, privateResult);
+
+            if (!string.IsNullOrEmpty(doctor.ConnectionId))
+            {
+                await _hubContext.Clients.Client(doctor.ConnectionId).SendAsync("DoctorProtectionResult", new
+                {
+                    roomCode = room.Code,
+                    nightDay,
+                    effectiveOnDay,
+                    protectedPlayerId = target.Id,
+                    protectedNickname = target.Nickname,
+                    preventedSabotage = outcome.PreventedSabotage,
+                    message
+                });
+                await _hubContext.Clients.Client(doctor.ConnectionId)
+                    .SendAsync("PrivateNightRoleResult", privateResult);
+            }
         }
     }
 
-    private List<Guid> ComputeBlockedTargets(Room room, Player actor)
+    // Task 30: Prywatny wynik akcji nocnej dla Zdrajcy (sukces sabotażu lub blokada przez Lekarza)
+    private async Task NotifyTraitorsAsync(
+        Room room,
+        int nightDay,
+        int effectiveOnDay,
+        NightResolutionDecision decision,
+        Player? silencedVictim,
+        DateTime now)
+    {
+        if (!decision.TargetPlayerId.HasValue)
+            return;
+
+        var target = room.Players.FirstOrDefault(p => p.Id == decision.TargetPlayerId.Value);
+        if (target == null)
+            return;
+
+        var traitors = room.Players.Where(p => p.Role == SecretRole.Traitor).ToList();
+        if (traitors.Count == 0)
+            return;
+
+        var succeeded = silencedVictim != null && !decision.WasBlockedByDoctor;
+        var title = succeeded
+            ? $"SABOTAŻ UDANY (NOC {nightDay})"
+            : decision.WasBlockedByDoctor
+                ? $"SABOTAŻ UDAREMNIONY (NOC {nightDay})"
+                : $"RAPORT SABOTAŻU (NOC {nightDay})";
+
+        var message = succeeded
+            ? $"Twój sabotaż powiódł się — gracz {target.Nickname} stracił głos na cały Dzień {effectiveOnDay}."
+            : decision.WasBlockedByDoctor
+                ? $"Sabotaż na gracza {target.Nickname} został zablokowany przez nocną ochronę Lekarza!"
+                : $"Noc {nightDay} zakończona — sabotaż nie wywołał utraty głosu.";
+
+        var tone = succeeded ? "danger" : "warn";
+
+        foreach (var traitor in traitors)
+        {
+            var privateResult = new PrivateNightRoleResultDto(
+                room.Code,
+                nightDay,
+                effectiveOnDay,
+                SecretRole.Traitor,
+                "TraitorSabotageResult",
+                title,
+                message,
+                tone,
+                target.Id,
+                target.Nickname,
+                PreventedSabotage: decision.WasBlockedByDoctor,
+                CreatedAtUtc: now
+            );
+
+            _tracker.AddPrivateRoleResult(room.Code, traitor.Id, privateResult);
+
+            if (!string.IsNullOrEmpty(traitor.ConnectionId))
+            {
+                await _hubContext.Clients.Client(traitor.ConnectionId).SendAsync("TraitorSabotageResult", new
+                {
+                    roomCode = room.Code,
+                    nightDay,
+                    effectiveOnDay,
+                    targetPlayerId = target.Id,
+                    targetNickname = target.Nickname,
+                    succeeded,
+                    wasBlockedByDoctor = decision.WasBlockedByDoctor,
+                    message
+                });
+                await _hubContext.Clients.Client(traitor.ConnectionId)
+                    .SendAsync("PrivateNightRoleResult", privateResult);
+            }
+        }
+    }
+
+    private async Task<List<Guid>> ComputeBlockedTargetsAsync(Room room, Player actor)
     {
         var blocked = new HashSet<Guid>();
 
@@ -769,7 +1198,7 @@ public class NightSabotageService : INightSabotageService
                 break;
 
             case SecretRole.Doctor:
-                var prevProtected = _tracker.GetDoctorPreviousNightTarget(room.Code, actor.Id, room.CurrentDay);
+                var prevProtected = await GetDoctorPreviousNightTargetWithDbFallbackAsync(room, actor.Id);
                 if (prevProtected.HasValue)
                     blocked.Add(prevProtected.Value);
                 break;
@@ -778,6 +1207,18 @@ public class NightSabotageService : INightSabotageService
                 blocked.Add(actor.Id);
                 foreach (var past in _tracker.GetScientistInvestigations(room.Code, actor.Id))
                     blocked.Add(past.TargetPlayerId);
+
+                var dbInvestigated = await _db.NightActions
+                    .AsNoTracking()
+                    .Where(na =>
+                        na.RoomId == room.Id &&
+                        na.ActorPlayerId == actor.Id &&
+                        na.ActionType == NightActionType.Investigate &&
+                        na.TargetPlayerId != null)
+                    .Select(na => na.TargetPlayerId!.Value)
+                    .ToListAsync();
+                foreach (var targetId in dbInvestigated)
+                    blocked.Add(targetId);
                 break;
         }
 

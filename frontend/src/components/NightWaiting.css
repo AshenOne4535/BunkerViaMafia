@@ -74,3 +74,46 @@
     animation: none;
   }
 }
+
+/* Task 30: przycisk potwierdzenia gotowości telefonu Ocalałego */
+.nightwait__btn {
+  width: 100%;
+  max-width: 280px;
+  min-height: 48px;
+  margin-top: 4px;
+  background: var(--lime);
+  border: 1px solid var(--lime);
+  border-radius: 3px;
+  color: var(--on-lime);
+  font-family: var(--font-head);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+
+.nightwait__btn:disabled {
+  background: var(--bg-muted);
+  border-color: var(--border);
+  color: var(--muted);
+  cursor: default;
+}
+
+.nightwait__done {
+  width: 100%;
+  max-width: 300px;
+  padding: 12px 14px;
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border);
+  border-radius: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--lime);
+}
+
+.nightwait__error {
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--danger);
+}

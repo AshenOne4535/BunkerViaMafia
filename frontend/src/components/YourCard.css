@@ -492,3 +492,139 @@
   line-height: 1.4;
   color: var(--text);
 }
+
+/* --- Task 30: Prywatne wyniki ról po fazie Nocy (Naukowiec / Lekarz / Zdrajca) --- */
+
+.ycard__dossier,
+.ycard__private-report {
+  --warn-color: color-mix(in srgb, var(--lime) 45%, var(--danger) 55%);
+  --warn-bg: color-mix(in srgb, var(--accent-bg) 45%, var(--danger-bg) 55%);
+  --warn-border: color-mix(in srgb, var(--accent-border) 45%, var(--danger-border) 55%);
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--accent-border);
+  border-radius: 3px;
+}
+
+.ycard__private-report--ok {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  border-left: 3px solid var(--lime);
+}
+
+.ycard__private-report--warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  border-left: 3px solid var(--warn-color);
+}
+
+.ycard__private-report--danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  border-left: 3px solid var(--danger);
+}
+
+.ycard__dossier-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ycard .ycard__dossier-title,
+.ycard__private-title {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--lime);
+}
+
+.ycard__private-report--warn .ycard__private-title {
+  color: var(--warn-color);
+}
+
+.ycard__private-report--danger .ycard__private-title {
+  color: var(--danger);
+}
+
+.ycard__dossier-toggle {
+  min-height: 28px;
+  padding: 0 10px;
+  background: var(--bg-muted);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.ycard__dossier-toggle:hover {
+  border-color: var(--lime);
+}
+
+.ycard__dossier-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ycard__dossier-item {
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--lime);
+  border-radius: 3px;
+}
+
+.ycard__dossier-item--danger {
+  border-color: var(--danger-border);
+  border-left-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.ycard__dossier-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ycard__dossier-target {
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: var(--text-h);
+}
+
+.ycard__dossier-badge {
+  padding: 2px 7px;
+  border: 1px solid var(--accent-border);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--lime);
+}
+
+.ycard__dossier-item--danger .ycard__dossier-badge {
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.ycard__dossier-trait,
+.ycard__private-text {
+  margin-top: 6px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+}

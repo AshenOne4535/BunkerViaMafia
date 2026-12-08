@@ -196,8 +196,13 @@ export default function YourCard({ roomCode, playerId }) {
 
   // Task 21: zakladki Karta / Notatki
   const [tab, setTab] = useState('card')
-  // Task 24: zapisany wybór ofiary Zdrajcy dla danego dnia/nocy (nie znika przy przełączeniu na Notatki)
+  // Task 24, 27 & 30: stan akcji nocnych, gotowości telefonu i prywatnych wyników ról przez SignalR
   const [nightVictimByDay, setNightVictimByDay] = useState({})
+  const [nightReadyByDay, setNightReadyByDay] = useState({})
+  const [allyTargetByDay, setAllyTargetByDay] = useState({})
+  const [scientistReports, setScientistReports] = useState([])
+  const [privateRoleResults, setPrivateRoleResults] = useState([])
+  const [reportsVisible, setReportsVisible] = useState(true)
 
   useEffect(() => {
     let cancelled = false
@@ -345,6 +350,123 @@ export default function YourCard({ roomCode, playerId }) {
             }
           })
         }
+      })
+
+      // Task 30: Synchronizacja stanu Nocy i prywatnych wyników ról (Naukowiec / Lekarz / Zdrajca)
+      connection.on('NightStatusSynced', (statusDto) => {
+        if (cancelled || !statusDto) return
+
+        if (statusDto.mySubmittedAction?.targetPlayerId && statusDto.currentDay) {
+          setNightVictimByDay((prev) => ({
+            ...prev,
+            [statusDto.currentDay]: statusDto.mySubmittedAction.targetPlayerId,
+          }))
+        }
+
+        if (statusDto.isMyPhoneReady && statusDto.currentDay) {
+          setNightReadyByDay((prev) => ({
+            ...prev,
+            [statusDto.currentDay]: true,
+          }))
+        }
+
+        if (Array.isArray(statusDto.myInvestigationHistory)) {
+          setScientistReports(statusDto.myInvestigationHistory)
+        }
+
+        if (Array.isArray(statusDto.myPrivateRoleResults)) {
+          setPrivateRoleResults(statusDto.myPrivateRoleResults)
+        }
+      })
+
+      connection.on('ScientistInvestigationResult', (report) => {
+        if (cancelled || !report) return
+        setReportsVisible(true)
+        setScientistReports((prev) => {
+          const exists = prev.some(
+            (r) =>
+              r.nightDay === report.nightDay &&
+              String(r.targetPlayerId).toLowerCase() === String(report.targetPlayerId).toLowerCase()
+          )
+          return exists ? prev : [...prev, report]
+        })
+      })
+
+      connection.on('PrivateNightRoleResult', (resultDto) => {
+        if (cancelled || !resultDto) return
+        setReportsVisible(true)
+        setPrivateRoleResults((prev) => {
+          const exists = prev.some(
+            (r) => r.nightDay === resultDto.nightDay && r.eventType === resultDto.eventType
+          )
+          return exists ? prev : [...prev, resultDto]
+        })
+      })
+
+      connection.on('DoctorProtectionResult', (payload) => {
+        if (cancelled || !payload) return
+        setReportsVisible(true)
+        setPrivateRoleResults((prev) => {
+          const exists = prev.some(
+            (r) => r.nightDay === payload.nightDay && r.eventType === 'DoctorProtectionResult'
+          )
+          if (exists) return prev
+          return [
+            ...prev,
+            {
+              nightDay: payload.nightDay,
+              effectiveOnDay: payload.effectiveOnDay,
+              eventType: 'DoctorProtectionResult',
+              titlePl: payload.preventedSabotage
+                ? `OCHRONA SKUTECZNA (NOC ${payload.nightDay})`
+                : `RAPORT MEDYCZNY (NOC ${payload.nightDay})`,
+              messagePl: payload.message,
+              tone: 'ok',
+              targetPlayerId: payload.protectedPlayerId,
+              targetNickname: payload.protectedNickname,
+              preventedSabotage: payload.preventedSabotage,
+            },
+          ]
+        })
+      })
+
+      connection.on('TraitorSabotageResult', (payload) => {
+        if (cancelled || !payload) return
+        setReportsVisible(true)
+        setPrivateRoleResults((prev) => {
+          const exists = prev.some(
+            (r) => r.nightDay === payload.nightDay && r.eventType === 'TraitorSabotageResult'
+          )
+          if (exists) return prev
+          return [
+            ...prev,
+            {
+              nightDay: payload.nightDay,
+              effectiveOnDay: payload.effectiveOnDay,
+              eventType: 'TraitorSabotageResult',
+              titlePl: payload.succeeded
+                ? `SABOTAŻ UDANY (NOC ${payload.nightDay})`
+                : `SABOTAŻ UDAREMNIONY (NOC ${payload.nightDay})`,
+              messagePl: payload.message,
+              tone: payload.succeeded ? 'danger' : 'warn',
+              targetPlayerId: payload.targetPlayerId,
+              targetNickname: payload.targetNickname,
+              preventedSabotage: payload.wasBlockedByDoctor,
+            },
+          ]
+        })
+      })
+
+      connection.on('TraitorTargetSelected', (payload) => {
+        if (cancelled || !payload?.nightDay) return
+        setAllyTargetByDay((prev) => ({ ...prev, [payload.nightDay]: payload }))
+      })
+
+      connection.onreconnected(() => {
+        if (cancelled) return
+        connection
+          .invoke('RegisterPlayerConnection', roomCode, playerId)
+          .catch((err) => console.error('SignalR phone reconnect error:', err))
       })
 
       connection
@@ -502,6 +624,7 @@ export default function YourCard({ roomCode, playerId }) {
           roomCode={roomCode ?? card.roomCode}
           playerId={playerId}
           confirmedVictimId={nightVictimByDay[card.day] ?? null}
+          allyTarget={allyTargetByDay[card.day] ?? null}
           onVictimConfirmed={(victimId) =>
             setNightVictimByDay((prev) => ({ ...prev, [card.day]: victimId }))
           }
@@ -509,8 +632,90 @@ export default function YourCard({ roomCode, playerId }) {
       )}
 
       {tab === 'card' && card.role === 'Survivor' && card.phase === 'NightActions' && (
-        <NightWaiting day={card.day} timeLeft={card.timeLeft} />
+        <NightWaiting
+          roomCode={roomCode ?? card.roomCode}
+          playerId={playerId}
+          day={card.day}
+          timeLeft={card.timeLeft}
+          isReady={Boolean(nightReadyByDay[card.day])}
+          onReadyConfirmed={() =>
+            setNightReadyByDay((prev) => ({ ...prev, [card.day]: true }))
+          }
+        />
       )}
+
+      {tab === 'card' &&
+        card.phase !== 'NightActions' &&
+        card.role === 'Scientist' &&
+        scientistReports.length > 0 && (
+          <section className="ycard__dossier" aria-labelledby="ycard-dossier-title">
+            <div className="ycard__dossier-head">
+              <h2 id="ycard-dossier-title" className="ycard__dossier-title">
+                TAJNE ŚLEDZTWO ({scientistReports.length})
+              </h2>
+              <button
+                type="button"
+                className="ycard__dossier-toggle"
+                onClick={() => setReportsVisible((v) => !v)}
+              >
+                {reportsVisible ? 'UKRYJ' : 'POKAŻ'}
+              </button>
+            </div>
+            {reportsVisible && (
+              <ul className="ycard__dossier-list">
+                {[...scientistReports]
+                  .sort((a, b) => (b.nightDay ?? 0) - (a.nightDay ?? 0))
+                  .map((rep) => (
+                    <li
+                      key={`${rep.nightDay}-${rep.targetPlayerId}`}
+                      className={`ycard__dossier-item${rep.isTraitor ? ' ycard__dossier-item--danger' : ' ycard__dossier-item--ok'}`}
+                    >
+                      <div className="ycard__dossier-row">
+                        <span className="ycard__dossier-target">
+                          NOC {rep.nightDay}: <strong>{rep.targetNickname}</strong>
+                        </span>
+                        <span className="ycard__dossier-badge">
+                          {rep.verdictPl || (rep.isTraitor ? 'ZAGROŻENIE: ZDRAJCA' : 'CZYSTY: NIEWINNY')}
+                        </span>
+                      </div>
+                      {rep.discoveredHiddenTrait && (
+                        <p className="ycard__dossier-trait">
+                          Odkryta ukryta cecha [{rep.discoveredHiddenTrait.categoryNamePl}]:{' '}
+                          <strong>{rep.discoveredHiddenTrait.value}</strong>
+                        </p>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+      {tab === 'card' &&
+        card.phase !== 'NightActions' &&
+        (card.role === 'Doctor' || card.role === 'Traitor') &&
+        privateRoleResults.length > 0 && (() => {
+          const latest = privateRoleResults[privateRoleResults.length - 1]
+          return (
+            <section
+              className={`ycard__private-report ycard__private-report--${latest.tone || 'ok'}`}
+              role="status"
+              aria-live="polite"
+            >
+              <div className="ycard__dossier-head">
+                <p className="ycard__private-title">{latest.titlePl || 'RAPORT NOCNY'}</p>
+                <button
+                  type="button"
+                  className="ycard__dossier-toggle"
+                  onClick={() => setReportsVisible((v) => !v)}
+                >
+                  {reportsVisible ? 'UKRYJ' : 'POKAŻ'}
+                </button>
+              </div>
+              {reportsVisible && <p className="ycard__private-text">{latest.messagePl}</p>}
+            </section>
+          )
+        })()}
 
       {tab === 'card' && (
       <>

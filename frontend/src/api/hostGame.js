@@ -160,3 +160,30 @@ export async function endGamePhase(roomCode) {
   })
   return parseJsonOrThrow(res, 'Nie udało się zakończyć gry.')
 }
+
+// Task 26 & 30: Rozstrzygnięcie fazy Nocy i synchronizacja „Raportu Porannego”
+export async function resolveNightPhase(roomCode, nextPhaseDurationSeconds) {
+  const code = encodeURIComponent(roomCode)
+  const res = await fetch(`${API_URL}/api/rooms/${code}/night/resolve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(
+      nextPhaseDurationSeconds ? { nextPhaseDurationSeconds } : {}
+    ),
+  })
+  return parseJsonOrThrow(res, 'Nie udało się rozstrzygnąć fazy nocy.')
+}
+
+export async function acknowledgeMorningReport(roomCode) {
+  const code = encodeURIComponent(roomCode)
+  const res = await fetch(`${API_URL}/api/rooms/${code}/night/morning-report/ack`, {
+    method: 'POST',
+  })
+  return parseJsonOrThrow(res, 'Nie udało się zamknąć raportu porannego.')
+}
+
+export async function getRoomNightStatus(roomCode) {
+  const code = encodeURIComponent(roomCode)
+  const res = await fetch(`${API_URL}/api/rooms/${code}/night/status`)
+  return parseJsonOrThrow(res, 'Nie udało się pobrać statusu nocy.')
+}

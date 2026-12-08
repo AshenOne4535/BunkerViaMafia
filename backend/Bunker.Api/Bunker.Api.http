@@ -246,3 +246,30 @@ Content-Type: application/json
 ### Pobierz prywatną historię wyników śledztwa Naukowca (tylko dla gracza z rolą Scientist)
 GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/scientist/{{scientistPlayerId}}/results
 Accept: application/json
+
+
+### =========================================================================
+### TASK 30: Synchronizacja fazy Nocy, prywatnych wyników ról i „Raportu Porannego” przez SignalR
+### =========================================================================
+
+@survivorPlayerId = 00000000-0000-0000-0000-000000000000
+
+### Ocalały potwierdza gotowość na ekranie nocnym (aktualizuje licznik „Telefony gotowe” na TV bez zdradzania ról)
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/ready
+Content-Type: application/json
+
+{
+  "playerId": "{{survivorPlayerId}}"
+}
+
+### Pobierz publiczny „Raport Poranny” z ostatniej rozstrzygniętej Nocy (bez spoilerów ról)
+GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/morning-report
+Accept: application/json
+
+### Zamknij „Raport Poranny” na TV („Rozpocznij dzień N”) i uruchom odliczanie zegara Dnia przez SignalR
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/morning-report/ack
+Accept: application/json
+
+### Pobierz prywatne wyniki ról nocnych dla konkretnego gracza (Naukowiec / Lekarz / Zdrajca)
+GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/my-results/{{playerId}}
+Accept: application/json
