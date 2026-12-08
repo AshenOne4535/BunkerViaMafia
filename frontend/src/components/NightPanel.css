@@ -158,3 +158,47 @@
   letter-spacing: 0.12em;
   cursor: pointer;
 }
+
+/* Task 27: wariant „ok" (Lekarz, Naukowiec) – akcent limonkowy zamiast czerwieni */
+.night--ok {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+
+.night--ok .night__kicker {
+  color: var(--lime);
+}
+
+.night--ok .night__option--active {
+  border-color: var(--lime);
+}
+
+.night--ok .night__option--active .night__radio {
+  border-color: var(--lime);
+  background: radial-gradient(circle, var(--lime) 0 45%, transparent 50%);
+}
+
+.night--ok .night__confirm {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: var(--on-lime);
+}
+
+.night--ok .night__confirm:disabled {
+  background: var(--bg-muted);
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.night--ok .night__done {
+  border-color: var(--accent-border);
+}
+
+.night__server-msg {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  letter-spacing: 0;
+  color: var(--muted);
+}

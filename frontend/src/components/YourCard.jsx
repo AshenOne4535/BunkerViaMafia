@@ -4,6 +4,7 @@ import './YourCard.css'
 import * as signalR from '@microsoft/signalr'
 import NotesPanel from './NotesPanel'
 import NightPanel from './NightPanel'
+import NightWaiting from './NightWaiting'
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://localhost:7110'
 
@@ -14,6 +15,9 @@ const ROLES = {
   Doctor: { label: 'LEKARZ' },
   Scientist: { label: 'NAUKOWIEC' },
 }
+
+// Role z akcją nocną (Task 24: Zdrajca, Task 27: Lekarz i Naukowiec).
+const NIGHT_ACTION_ROLES = ['Traitor', 'Doctor', 'Scientist']
 
 // Fazy gry (GamePhase) -> podpis pod paskiem górnym.
 const PHASES = {
@@ -491,9 +495,10 @@ export default function YourCard({ roomCode, playerId }) {
 
       {tab === 'notes' && <NotesPanel roomCode={roomCode ?? card.roomCode} playerId={playerId} />}
 
-      {tab === 'card' && card.role === 'Traitor' && card.phase === 'NightActions' && (
+      {tab === 'card' && NIGHT_ACTION_ROLES.includes(card.role) && card.phase === 'NightActions' && (
         <NightPanel
           key={card.day}
+          role={card.role}
           roomCode={roomCode ?? card.roomCode}
           playerId={playerId}
           confirmedVictimId={nightVictimByDay[card.day] ?? null}
@@ -501,6 +506,10 @@ export default function YourCard({ roomCode, playerId }) {
             setNightVictimByDay((prev) => ({ ...prev, [card.day]: victimId }))
           }
         />
+      )}
+
+      {tab === 'card' && card.role === 'Survivor' && card.phase === 'NightActions' && (
+        <NightWaiting day={card.day} timeLeft={card.timeLeft} />
       )}
 
       {tab === 'card' && (
