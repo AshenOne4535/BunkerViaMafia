@@ -73,7 +73,7 @@ public class BunkerDbContext : DbContext
             .HasIndex(n => new { n.AuthorPlayerId, n.TargetPlayerId })
             .IsUnique();
 
-        // Task 29: Збереження нічних дій у PostgreSQL
+        // Task 29: Zapis akcji nocnych w PostgreSQL
         modelBuilder.Entity<NightAction>()
             .HasOne(na => na.Room)
             .WithMany()
@@ -84,15 +84,14 @@ public class BunkerDbContext : DbContext
             .HasOne(na => na.ActorPlayer)
             .WithMany()
             .HasForeignKey(na => na.ActorPlayerId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<NightAction>()
             .HasOne(na => na.TargetPlayer)
             .WithMany()
             .HasForeignKey(na => na.TargetPlayerId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Cascade);
 
-        // Один гравець може зберегти одну актуальну дію на конкретний нічний раунд
         modelBuilder.Entity<NightAction>()
             .HasIndex(na => new { na.RoomId, na.RoundNumber, na.ActorPlayerId })
             .IsUnique();

@@ -465,3 +465,30 @@
   border-color: var(--lime);
   color: var(--text-h);
 }
+
+/* --- Baner utraty głosu po nocnym sabotażu (Task 25) --- */
+
+.ycard__silenced {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  border-left: 3px solid var(--danger);
+  border-radius: 3px;
+}
+
+.ycard__silenced-title {
+  font-family: var(--font-head);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--danger);
+}
+
+.ycard__silenced-text {
+  margin-top: 4px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+}

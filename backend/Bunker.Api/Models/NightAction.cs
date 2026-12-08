@@ -1,7 +1,10 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Bunker.Api.Models;
 
 public class NightAction
 {
+    [Key]
     public int Id { get; set; }
 
     public Guid RoomId { get; set; }

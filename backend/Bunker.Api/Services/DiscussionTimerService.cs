@@ -101,17 +101,20 @@ public class DiscussionTimerService : IDiscussionTimerService
     private readonly BunkerDbContext _db;
     private readonly RoomTimerTracker _tracker;
     private readonly IGameEventService _eventService;
+    private readonly INightSabotageService _nightSabotageService;
     private readonly IHubContext<GameHub> _hubContext;
 
     public DiscussionTimerService(
         BunkerDbContext db,
         RoomTimerTracker tracker,
         IGameEventService eventService,
+        INightSabotageService nightSabotageService,
         IHubContext<GameHub> hubContext)
     {
         _db = db;
         _tracker = tracker;
         _eventService = eventService;
+        _nightSabotageService = nightSabotageService;
         _hubContext = hubContext;
     }
 
@@ -326,13 +329,24 @@ public class DiscussionTimerService : IDiscussionTimerService
 
     public async Task<RoomTimerStateDto> AdvanceToNextDayAsync(string roomCode)
     {
-        var room = await GetRequiredRoomAsync(roomCode);
+        if (string.IsNullOrWhiteSpace(roomCode))
+            throw new Exception("Kod pokoju jest wymagany.");
+
+        var normalizedCode = roomCode.ToUpper().Trim();
+        var room = await _db.Rooms
+            .Include(r => r.Players)
+            .FirstOrDefaultAsync(r => r.Code == normalizedCode);
+
+        if (room == null)
+            throw new Exception("Pokój o podanym kodzie nie istnieje.");
 
         if (room.CurrentPhase == GamePhase.Lobby)
         {
             return await StartDiscussionTimerAsync(room.Code);
         }
 
+        var previousPhase = room.CurrentPhase;
+        var previousDay = room.CurrentDay;
         var now = DateTime.UtcNow;
 
         if (room.CurrentDay < room.MaxDays)
@@ -364,6 +378,16 @@ public class DiscussionTimerService : IDiscussionTimerService
                 GameEventType.DayStarted,
                 $"Rozpoczął się Dzień {room.CurrentDay} z {room.MaxDays} — faza dyskusji ({room.DayDurationMinutes} min)."
             );
+
+            // Task 25: Jeśli wychodzimy z Nocy, rozstrzygnij sabotaż; jeśli pomijamy Noc z Dnia, przywróć głos
+            if (previousPhase == GamePhase.NightActions)
+            {
+                await _nightSabotageService.ResolveNightSabotageForRoomAsync(room, previousDay, room.CurrentDay);
+            }
+            else
+            {
+                await _nightSabotageService.RestoreSilencedPlayersForRoomAsync(room, previousDay, broadcast: true);
+            }
 
             var state = BuildStateDto(room, now, totalSeconds);
             await BroadcastDayAndTimerAsync(room.Code, state);
@@ -397,6 +421,9 @@ public class DiscussionTimerService : IDiscussionTimerService
                 GameEventType.PhaseChanged,
                 $"Wszystkie dni dyskusji ({room.MaxDays}/{room.MaxDays}) zakończone! Rozpoczyna się głosowanie finałowe ({totalSeconds} s)."
             );
+
+            await _nightSabotageService.RestoreSilencedPlayersForRoomAsync(room, previousDay, broadcast: true);
+            _nightSabotageService.ClearPendingNightActions(room.Code);
 
             var state = BuildStateDto(room, now, totalSeconds);
             await BroadcastDayAndTimerAsync(room.Code, state);

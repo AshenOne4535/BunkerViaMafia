@@ -180,3 +180,34 @@ Content-Type: application/json
 ### Zakończ grę (Głosowanie Finałowe -> Koniec)
 POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/phase/end
 Accept: application/json
+
+### =========================================================================
+### TASK 25: Mechanika czasowej utraty głosu po sabotażu
+### =========================================================================
+
+@targetPlayerId = 00000000-0000-0000-0000-000000000000
+
+### Wyślij nocny sabotaż (Zdrajca) lub ochronę (Lekarz) — wywoływane przez NightPanel (Task 24)
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/action
+Content-Type: application/json
+
+{
+  "playerId": "{{playerId}}",
+  "targetPlayerId": "{{targetPlayerId}}"
+}
+
+### Pobierz status nocy oraz listę wyciszonych graczy (opcjonalnie z ?playerId= dla potwierdzenia własnego wyboru)
+GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/status?playerId={{playerId}}
+Accept: application/json
+
+### Pobierz listę graczy aktualnie pozbawionych głosu
+GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/silenced
+Accept: application/json
+
+### Pobierz status głosu konkretnego gracza (dla ekranu smartfona)
+GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/players/{{targetPlayerId}}/silence-status
+Accept: application/json
+
+### Ręcznie przywróć głos wyciszonym graczom w pokoju
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/clear-silence
+Accept: application/json

@@ -14,7 +14,7 @@ public class NightActionService
     }
 
     /// <summary>
-    /// Зберігає або оновлює нічну дію гравця у PostgreSQL для вказаного раунду.
+    /// Task 29: Zapisuje lub aktualizuje akcję nocną gracza w bazie PostgreSQL dla wskazanej nocy.
     /// </summary>
     public async Task<NightAction> SubmitNightActionAsync(
         string roomCode,
@@ -23,30 +23,33 @@ public class NightActionService
         Guid? targetPlayerId,
         NightActionType actionType)
     {
+        if (string.IsNullOrWhiteSpace(roomCode))
+            throw new InvalidOperationException("Kod pokoju jest wymagany.");
+
         var code = roomCode.ToUpper().Trim();
 
         if (roundNumber < 1)
-            throw new InvalidOperationException("Номер раунду має бути не менше 1.");
+            throw new InvalidOperationException("Numer rundy nocnej musi być większy lub równy 1.");
 
         var room = await _context.Rooms
             .Include(r => r.Players)
             .FirstOrDefaultAsync(r => r.Code == code);
 
         if (room == null)
-            throw new InvalidOperationException($"Кімнату з кодом '{code}' не знайдено.");
+            throw new InvalidOperationException($"Pokój o kodzie '{code}' nie został znaleziony.");
 
         var actorExists = room.Players.Any(p => p.Id == actorPlayerId);
         if (!actorExists)
-            throw new InvalidOperationException("Гравця, який виконує дію, не знайдено у цій кімнаті.");
+            throw new InvalidOperationException("Gracz wykonujący akcję nie należy do tego pokoju.");
 
         if (actionType != NightActionType.Skip)
         {
             if (targetPlayerId == null)
-                throw new InvalidOperationException("Для цієї нічної дії потрібно обрати цільового гравця.");
+                throw new InvalidOperationException("Dla tej akcji nocnej należy wskazać cel.");
 
             var targetExists = room.Players.Any(p => p.Id == targetPlayerId.Value);
             if (!targetExists)
-                throw new InvalidOperationException("Цільового гравця не знайдено у цій кімнаті.");
+                throw new InvalidOperationException("Wybrany cel nie znajduje się w tym pokoju.");
         }
 
         var existingAction = await _context.NightActions
@@ -73,7 +76,7 @@ public class NightActionService
         else
         {
             if (existingAction.IsResolved)
-                throw new InvalidOperationException("Нічні дії для цього раунду вже оброблено.");
+                throw new InvalidOperationException("Akcje nocne dla tej rundy zostały już rozstrzygnięte.");
 
             existingAction.TargetPlayerId = actionType == NightActionType.Skip ? null : targetPlayerId;
             existingAction.ActionType = actionType;
@@ -85,7 +88,7 @@ public class NightActionService
     }
 
     /// <summary>
-    /// Повертає всі збережені нічні дії кімнати (опціонально за конкретний раунд).
+    /// Pobiera wszystkie zapisane akcje nocne dla pokoju (opcjonalnie dla konkretnej nocy).
     /// </summary>
     public async Task<List<NightAction>> GetRoomNightActionsAsync(string roomCode, int? roundNumber = null)
     {
@@ -105,7 +108,7 @@ public class NightActionService
     }
 
     /// <summary>
-    /// Позначає всі нічні дії раунду як оброблені (після завершення ночі).
+    /// Oznacza wszystkie akcje nocne danej rundy jako rozstrzygnięte (po zakończeniu nocy).
     /// </summary>
     public async Task<int> ResolveRoundAsync(string roomCode, int roundNumber)
     {

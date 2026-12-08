@@ -48,10 +48,20 @@ public enum GameEventType
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum InvestigationTag
 {
-    None = 0,        // Brak tagu; Без тегу
-    Trusted = 1,     // Zaufany; Довіряю
-    Suspicious = 2,  // Podejrzany; Підозрілий
-    Mafia = 3,       // Zdrajca / Sabotażysta; Мафія
-    Useful = 4,      // Przydatny w bunkrze; Корисний
-    VoteOut = 5      // Do wyrzucenia; На виліт
+    None = 0,        // Brak tagu
+    Trusted = 1,     // Zaufany
+    Suspicious = 2,  // Podejrzany
+    Mafia = 3,       // Zdrajca / Sabotażysta
+    Useful = 4,      // Przydatny w bunkrze
+    VoteOut = 5      // Do wyrzucenia
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum NightActionType
+{
+    Skip = 0,        // Potwierdzenie gotowości / brak akcji (Ocalały)
+    Kill = 1,        // Sabotaż / pozbawienie głosu (Zdrajca)
+    Heal = 2,        // Ochrona medyczna (Lekarz)
+    Investigate = 3, // Śledztwo nocne (Naukowiec)
+    Block = 4        // Blokada akcji
 }

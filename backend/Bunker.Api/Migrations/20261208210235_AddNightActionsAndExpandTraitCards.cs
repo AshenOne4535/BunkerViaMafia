@@ -36,13 +36,13 @@ namespace Bunker.Api.Migrations
                         column: x => x.ActorPlayerId,
                         principalTable: "Players",
                         principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
+                        onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_NightActions_Players_TargetPlayerId",
                         column: x => x.TargetPlayerId,
                         principalTable: "Players",
                         principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
+                        onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_NightActions_Rooms_RoomId",
                         column: x => x.RoomId,

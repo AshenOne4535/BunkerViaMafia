@@ -22,6 +22,46 @@ namespace Bunker.Api.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Bunker.Api.Models.GameEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorNickname")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<Guid?>("ActorPlayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Day")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EventType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<int>("Phase")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RoomId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RoomId", "CreatedAt");
+
+                    b.ToTable("GameEvents");
+                });
+
             modelBuilder.Entity("Bunker.Api.Models.NightAction", b =>
                 {
                     b.Property<int>("Id")
@@ -61,46 +101,6 @@ namespace Bunker.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("NightActions");
-                });
-
-            modelBuilder.Entity("Bunker.Api.Models.GameEvent", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("ActorNickname")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
-
-                    b.Property<Guid?>("ActorPlayerId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("Day")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("EventType")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("Message")
-                        .IsRequired()
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
-
-                    b.Property<int>("Phase")
-                        .HasColumnType("integer");
-
-                    b.Property<Guid>("RoomId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("RoomId", "CreatedAt");
-
-                    b.ToTable("GameEvents");
                 });
 
             modelBuilder.Entity("Bunker.Api.Models.Player", b =>
@@ -719,12 +719,23 @@ namespace Bunker.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Bunker.Api.Models.GameEvent", b =>
+                {
+                    b.HasOne("Bunker.Api.Models.Room", "Room")
+                        .WithMany("Events")
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Room");
+                });
+
             modelBuilder.Entity("Bunker.Api.Models.NightAction", b =>
                 {
                     b.HasOne("Bunker.Api.Models.Player", "ActorPlayer")
                         .WithMany()
                         .HasForeignKey("ActorPlayerId")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.HasOne("Bunker.Api.Models.Room", "Room")
@@ -736,24 +747,13 @@ namespace Bunker.Api.Migrations
                     b.HasOne("Bunker.Api.Models.Player", "TargetPlayer")
                         .WithMany()
                         .HasForeignKey("TargetPlayerId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("ActorPlayer");
 
                     b.Navigation("Room");
 
                     b.Navigation("TargetPlayer");
-                });
-
-            modelBuilder.Entity("Bunker.Api.Models.GameEvent", b =>
-                {
-                    b.HasOne("Bunker.Api.Models.Room", "Room")
-                        .WithMany("Events")
-                        .HasForeignKey("RoomId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Room");
                 });
 
             modelBuilder.Entity("Bunker.Api.Models.Player", b =>
