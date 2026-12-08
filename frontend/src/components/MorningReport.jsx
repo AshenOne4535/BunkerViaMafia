@@ -22,28 +22,30 @@ function ShieldIcon() {
 }
 
 // Treść banera zależnie od wyniku sabotażu (kontrakt `report` w gameData.js)
-function verdict(report, victim, nextDay) {
+function verdict(report, victim, nextDay, isFinalNext) {
   switch (report.sabotage) {
     case SABOTAGE.HIT:
       return {
         tone: 'hit',
         eyebrow: 'Sabotaż udany',
-        title: `${victim?.nick ?? 'Gracz'} traci głos`,
-        lead: `Przez cały dzień ${nextDay} może tylko mruczeć i pokazywać gestami.`,
+        title: `${victim?.nick ?? report.victimNickname ?? 'Gracz'} traci głos`,
+        lead: isFinalNext
+          ? 'Sabotaż dosięgnął celu tuż przed głosowaniem finałowym.'
+          : `Przez cały dzień ${nextDay} może tylko mruczeć i pokazywać gestami.`,
       }
     case SABOTAGE.BLOCKED:
       return {
         tone: 'safe',
         eyebrow: 'Sabotaż udaremniony',
         title: 'Nikt nie stracił głosu',
-        lead: 'Lekarz ochronił cel ataku Zarażonych. Cała załoga może mówić.',
+        lead: 'Lekarz ochronił cel ataku Zdrajców. Cała załoga może mówić.',
       }
     default:
       return {
         tone: 'safe',
         eyebrow: 'Spokojna noc',
         title: 'Nikt nie stracił głosu',
-        lead: 'Zarażeni nie wskazali tej nocy żadnego celu.',
+        lead: 'Tej nocy sabotaż nie pozbawił głosu żadnego z ocalałych.',
       }
   }
 }
@@ -52,43 +54,54 @@ function verdict(report, victim, nextDay) {
 function reportRows(report, roster, victim) {
   const rows = []
   const hit = report.sabotage === SABOTAGE.HIT
+  const hasDoctor = report.doctorPresent ?? roster.doctor
+  const hasScientist =
+    report.scientistPresent ??
+    (report.scientistUsed !== null && report.scientistUsed !== undefined
+      ? true
+      : roster.scientist)
 
   rows.push({
     key: 'infected',
-    role: roster.infected > 1 ? 'Zarażeni' : 'Zarażony',
+    role: roster.infected > 1 ? 'Zdrajcy' : 'Zdrajca',
     text: {
-      [SABOTAGE.HIT]: `Sabotaż trafił: ${victim?.nick ?? 'gracz'} zostaje pozbawiony głosu.`,
-      [SABOTAGE.BLOCKED]: 'Wskazali cel, ale atak został odparty.',
-      [SABOTAGE.NONE]: 'Nie wskazali celu przed końcem nocy.',
+      [SABOTAGE.HIT]: `Sabotaż trafił: ${victim?.nick ?? report.victimNickname ?? 'gracz'} zostaje pozbawiony głosu.`,
+      [SABOTAGE.BLOCKED]: 'Wskazano cel sabotażu, ale atak został odparty.',
+      [SABOTAGE.NONE]: 'Nie przeprowadzono skutecznego sabotażu przed końcem nocy.',
     }[report.sabotage],
     tag: hit ? 'Trafienie' : 'Bez skutku',
     tone: hit ? 'hit' : 'muted',
   })
 
-  if (roster.doctor) {
+  if (hasDoctor) {
     const blocked = report.sabotage === SABOTAGE.BLOCKED
     rows.push({
       key: 'doctor',
       role: 'Lekarz',
       text: blocked
-        ? 'Ochrona trafiła w cel Zarażonych. Sabotaż anulowany.'
-        : hit
-          ? 'Ochrona nie trafiła w cel ataku.'
-          : 'Nie musiał interweniować.',
+        ? 'Ochrona medyczna trafiła w cel sabotażu. Atak anulowany.'
+        : report.doctorActed
+          ? hit
+            ? 'Pełnił dyżur, lecz ochrona nie trafiła w cel ataku.'
+            : 'Pełnił nocny dyżur medyczny. Noc minęła spokojnie.'
+          : hit
+            ? 'Nie zdołał powstrzymać nocnego sabotażu.'
+            : 'Nie musiał interweniować tej nocy.',
       tag: blocked ? 'Uratował' : 'Bez wpływu',
       tone: blocked ? 'safe' : 'muted',
     })
   }
 
-  if (report.scientistUsed !== null && report.scientistUsed !== undefined) {
+  if (hasScientist) {
+    const used = Boolean(report.scientistUsed)
     rows.push({
       key: 'scientist',
       role: 'Naukowiec',
-      text: report.scientistUsed
-        ? 'Zbadał jednego gracza. Wynik widzi tylko na swoim telefonie.'
+      text: used
+        ? 'Zbadał jednego gracza. Wynik widzi wyłącznie na swoim telefonie.'
         : 'Nie przeprowadził badania tej nocy.',
-      tag: report.scientistUsed ? 'Tajny wynik' : 'Brak badania',
-      tone: report.scientistUsed ? 'info' : 'muted',
+      tag: used ? 'Tajny wynik' : 'Brak badania',
+      tone: used ? 'info' : 'muted',
     })
   }
 
@@ -103,18 +116,25 @@ export default function MorningReport() {
   const { report, players, day, counts } = useGame()
   if (!report) return null
 
-  const nextDay = day + 1
+  const nextDay = report.nextDay ?? day
+  const isFinalNext = report.nextPhase === 'vote' || report.nextPhase === 'FinalVoting'
   const roster = nightRoster(players.length)
-  const victim = report.sabotage === SABOTAGE.HIT ? players.find((p) => p.id === report.victimId) : null
-  const v = verdict(report, victim, nextDay)
+  const victim =
+    report.sabotage === SABOTAGE.HIT && report.victimId
+      ? players.find((p) => String(p.id).toLowerCase() === String(report.victimId).toLowerCase()) ??
+        null
+      : null
+  const v = verdict(report, victim, nextDay, isFinalNext)
   const rows = reportRows(report, roster, victim)
 
   return (
     <div className="mr">
       <section className={`mr-verdict mr-verdict--${v.tone}`} role="status" aria-live="polite">
         <div className="mr-verdict__icon">
-          {victim ? (
-            <div className="mr-victim" aria-hidden="true">{initials(victim.nick)}</div>
+          {victim || report.sabotage === SABOTAGE.HIT ? (
+            <div className="mr-victim" aria-hidden="true">
+              {initials(victim?.nick ?? report.victimNickname ?? '?')}
+            </div>
           ) : (
             <ShieldIcon />
           )}
@@ -148,16 +168,16 @@ export default function MorningReport() {
           ))}
         </ul>
         <p className="mr-rule">
-          Utrata głosu trwa jeden dzień. Ranny gracz nadal odkrywa kartę, ale mówić nie może.
+          Utrata głosu trwa jeden dzień. Wyciszony gracz nadal odkrywa kartę cechy, ale nie może mówić w debacie.
         </p>
       </section>
 
       <CrewGrid
         mode="morning"
-        title={`Stan załogi / Dzień ${nextDay}`}
+        title={isFinalNext ? 'Stan załogi / Finał' : `Stan załogi / Dzień ${nextDay}`}
         meta={`${counts.inGame} w grze • ${counts.muted} bez głosu`}
         players={players}
-        victimId={victim?.id ?? null}
+        victimId={victim?.id ?? report.victimId ?? null}
       />
     </div>
   )

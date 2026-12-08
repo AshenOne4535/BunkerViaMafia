@@ -1,17 +1,135 @@
-// Kategorie kart cech: zgodnie z backlogiem (Task 5, 6 kategorii) i makietą TV.
-// Chcesz inne? Zmień tylko tę tablicę (np. dodaj { key: 'karta', label: 'Karta Specjalna', short: 'KARTA SPEC.' }).
+// Kategorie kart cech zgodne z enumem TraitCategory na backendzie (Task 5, 14, 16)
 export const TRAIT_CATEGORIES = [
-  { key: 'zawod', label: 'Zawód', short: 'ZAWÓD' },
-  { key: 'fobia', label: 'Fobia', short: 'FOBIA' },
-  { key: 'zdrowie', label: 'Zdrowie', short: 'ZDROWIE' },
-  { key: 'hobby', label: 'Hobby', short: 'HOBBY' },
-  { key: 'ekwipunek', label: 'Ekwipunek', short: 'EKWI.' },
-  { key: 'wiekPlec', label: 'Wiek i płeć', short: 'WIEK I PŁEĆ' },
+  { key: 'Profession', label: 'Zawód', short: 'ZAWÓD' },
+  { key: 'Health', label: 'Zdrowie', short: 'ZDROWIE' },
+  { key: 'Phobia', label: 'Fobia', short: 'FOBIA' },
+  { key: 'Hobby', label: 'Hobby', short: 'HOBBY' },
+  { key: 'Equipment', label: 'Ekwipunek', short: 'EKWI.' },
+  { key: 'AgeAndGender', label: 'Wiek i płeć', short: 'WIEK I PŁEĆ' },
 ]
 
+const LEGACY_CATEGORY_ALIASES = {
+  zawod: 'Profession',
+  zdrowie: 'Health',
+  fobia: 'Phobia',
+  hobby: 'Hobby',
+  ekwipunek: 'Equipment',
+  wiekPlec: 'AgeAndGender',
+}
+
+export function normalizeTraitKey(rawKey) {
+  if (!rawKey) return null
+  if (TRAIT_CATEGORIES.some((c) => c.key === rawKey)) return rawKey
+  return LEGACY_CATEGORY_ALIASES[rawKey] ?? rawKey
+}
+
+const EVENT_TYPE_META = {
+  System: { label: 'System B-07', tone: 'neutral' },
+  PlayerJoined: { label: 'Załoga', tone: 'ok' },
+  GameStarted: { label: 'Start gry', tone: 'ok' },
+  DayStarted: { label: 'Nowy dzień', tone: 'ok' },
+  CardRevealed: { label: 'Ujawnienie', tone: 'ok' },
+  TimerWarning: { label: 'Ostrzeżenie', tone: 'warn' },
+  TimerEnded: { label: 'Koniec czasu', tone: 'danger' },
+  PhaseChanged: { label: 'Zmiana fazy', tone: 'ok' },
+  NightAction: { label: 'Noc', tone: 'neutral' },
+  PlayerSilenced: { label: 'Sabotaż', tone: 'danger' },
+  Voting: { label: 'Głosowanie', tone: 'ok' },
+}
+
+export function formatEventClock(isoString) {
+  if (!isoString) return '--:--'
+  const date = new Date(isoString)
+  if (Number.isNaN(date.getTime())) return '--:--'
+  return date.toLocaleTimeString('pl-PL', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+export function mapServerEvent(dto) {
+  const meta = EVENT_TYPE_META[dto.eventType] ?? EVENT_TYPE_META.System
+  return {
+    id: dto.id,
+    time: formatEventClock(dto.createdAt),
+    type: meta.label,
+    tone: meta.tone,
+    day: dto.day ?? 1,
+    text: dto.message,
+  }
+}
+
+export function mapServerPhase(serverPhase) {
+  switch (serverPhase) {
+    case 'Lobby':
+      return 'lobby'
+    case 'DayDiscussion':
+      return 'day'
+    case 'NightActions':
+      return 'night'
+    case 'FinalVoting':
+      return 'vote'
+    case 'Ended':
+      return 'ended'
+    default:
+      return 'day'
+  }
+}
+
+export const SABOTAGE = { HIT: 'hit', BLOCKED: 'blocked', NONE: 'none' }
+
+// Skład ról nocnych wg RoomService.BuildRolePool na backendzie:
+// 3 graczy: 1 Zdrajca, 1 Lekarz, 1 Ocalały; 4-7 graczy: 1 Zdrajca, 1 Lekarz, 1 Naukowiec; 8+: 2 Zdrajców.
+export function nightRoster(playerCount) {
+  return {
+    infected: playerCount >= 8 ? 2 : 1,
+    doctor: playerCount >= 3,
+    scientist: playerCount >= 4,
+  }
+}
+
+export function mapNightResolutionToReport(resolution, playerCount, nextPhase = 'day', fallbackDay = 1) {
+  if (!resolution) return null
+
+  const roster = nightRoster(playerCount)
+  let sabotage = SABOTAGE.NONE
+  if (resolution.sabotage === SABOTAGE.HIT || resolution.sabotage === SABOTAGE.BLOCKED || resolution.sabotage === SABOTAGE.NONE) {
+    sabotage = resolution.sabotage
+  } else if (resolution.outcome === 'PlayerSilenced' || resolution.silencedPlayerId) {
+    sabotage = SABOTAGE.HIT
+  } else if (resolution.outcome === 'BlockedByDoctor' || resolution.wasBlockedByDoctor) {
+    sabotage = SABOTAGE.BLOCKED
+  }
+
+  const nightNumber = resolution.night ?? resolution.nightDay ?? Math.max(1, fallbackDay - 1)
+  const nextDay = resolution.nextDay ?? resolution.effectiveOnDay ?? fallbackDay
+
+  return {
+    night: nightNumber,
+    nextDay,
+    nextPhase: resolution.nextPhase ?? nextPhase,
+    sabotage,
+    victimId: sabotage === SABOTAGE.HIT ? (resolution.victimId ?? resolution.silencedPlayerId ?? null) : null,
+    victimNickname:
+      sabotage === SABOTAGE.HIT
+        ? (resolution.victimNickname ?? resolution.silencedPlayerNickname ?? null)
+        : null,
+    doctorPresent: resolution.doctorPresent ?? roster.doctor,
+    doctorActed: Boolean(resolution.doctorActed),
+    scientistPresent: resolution.scientistPresent ?? roster.scientist,
+    scientistUsed:
+      resolution.scientistUsed !== undefined
+        ? resolution.scientistUsed
+        : roster.scientist
+          ? Boolean(resolution.scientistActed)
+          : null,
+    summaryMessage: resolution.summaryMessage ?? '',
+  }
+}
 
 export function initials(nick = '') {
-  const words = nick.trim().split(/\s+/).filter(Boolean)
+  const safe = String(nick ?? '').trim()
+  const words = safe.split(/\s+/).filter(Boolean)
   const letters =
     words.length > 1
       ? words.slice(0, 2).map((w) => Array.from(w)[0])
@@ -20,66 +138,50 @@ export function initials(nick = '') {
 }
 
 export function formatTime(totalSeconds) {
-  const s = Math.max(0, totalSeconds)
+  const s = Math.max(0, Number(totalSeconds) || 0)
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 }
 
-
-const traits = (open = {}) =>
+export const buildEmptyTraits = (open = {}) =>
   Object.fromEntries(
     TRAIT_CATEGORIES.map(({ key }) => [
       key,
       open[key] ? { revealed: true, ...open[key] } : { revealed: false },
-    ]),
+    ])
   )
 
-// Skład ról nocnych wg liczby graczy (prezentacja „Skalowanie gry”):
-// 4–6 graczy: 1 Zarażony, 7–8: 2 Zarażonych; Lekarz i Naukowiec od 6 graczy.
-// To jawna zasada gry (nie zdradza, KTO ma rolę), więc TV może ją pokazać.
-export function nightRoster(playerCount) {
+// Gracz z lobby / backendu → gracz w widoku gry TV
+export const createPlayer = (lobbyPlayer) => {
+  const nick = lobbyPlayer?.nickname ?? lobbyPlayer?.nick ?? 'Gracz'
   return {
-    infected: playerCount >= 7 ? 2 : 1,
-    doctor: playerCount >= 6,
-    scientist: playerCount >= 6,
+    id: lobbyPlayer.id,
+    nick,
+    nickname: nick,
+    isOnline: lobbyPlayer.isOnline ?? true,
+    isReady: lobbyPlayer.isReady ?? true,
+    status: lobbyPlayer.status ?? 'aktywny',
+    muted: Boolean(lobbyPlayer.isSilenced ?? lobbyPlayer.muted),
+    lastRevealed: null,
+    traits: buildEmptyTraits(),
   }
 }
 
-/*
- * Kontrakt fazy nocy i raportu porannego (Task 28). Serwer wysyła je przez SYNC.
- * Ekran TV dostaje WYŁĄCZNIE dane jawne: bez ról, bez celów Lekarza/Naukowca.
- *
- * night = {
- *   number: 2,          // numer nocy (= numer dnia, który się właśnie skończył)
- *   ready: 3,           // ile telefonów zatwierdziło nocny ekran (wszyscy klikają, także Ocalali)
- *   total: 5,           // ile telefonów bierze udział (aktywni gracze)
- * }
- *
- * report = {
- *   night: 2,
- *   sabotage: 'hit' | 'blocked' | 'none',  // trafiony / Lekarz ochronił cel / brak celu
- *   victimId: 'p5' | null,                 // tylko przy 'hit'
- *   scientistUsed: true | false | null,    // null = brak Naukowca w tej grze
- * }
- */
-export const SABOTAGE = { HIT: 'hit', BLOCKED: 'blocked', NONE: 'none' }
-
-// Gracz z lobby → gracz w grze (wszystkie karty zakryte)
-export const createPlayer = (lobbyPlayer) => ({
-  id: lobbyPlayer.id,
-  nick: lobbyPlayer.nick,
-  status: 'aktywny',
-  muted: false,
-  lastRevealed: null,
-  traits: traits(),
-})
-
-
 export const MOCK_GAME = {
-  room: { code: 'A7X2' },
-  day: 2,
+  room: { code: '....', qrCodeBase64: null, joinUrl: '' },
+  day: 1,
   totalDays: 5,
+  daysProgress: [],
+  dayProgressPercent: 0,
   topic: 'Publiczna debata o przydatności',
-  settings: { dayMinutes: 5, nightSeconds: 60 },
+  settings: {
+    dayMinutes: 5,
+    nightSeconds: 60,
+    voteSeconds: 45,
+    days: 5,
+    maxPlayers: 8,
+    revealOrder: 'random',
+    sound: true,
+  },
   disaster: {
     name: 'Echo Zero',
     description:
@@ -98,41 +200,15 @@ export const MOCK_GAME = {
     ],
     rooms: ['Ambulatorium', 'Warsztat', 'Magazyn żywności'],
   },
-  players: [
-    {
-      id: 'p1', nick: 'Nika', status: 'aktywny', muted: false, lastRevealed: 'zawod',
-      traits: traits({ zawod: { value: 'Lekarka', note: 'Medycyna ratunkowa' } }),
-    },
-    {
-      id: 'p2', nick: 'Wilk', status: 'aktywny', muted: false, lastRevealed: 'zawod',
-      traits: traits({ zawod: { value: 'Inżynier', note: 'Systemy wentylacji' } }),
-    },
-    {
-      id: 'p3', nick: 'Szczur', status: 'aktywny', muted: false, lastRevealed: 'fobia',
-      traits: traits({ fobia: { value: 'Arachnofobia', note: 'Paniczny lęk przed pająkami' } }),
-    },
-    {
-      id: 'p4', nick: 'Doktor Kot', status: 'aktywny', muted: false, lastRevealed: 'zdrowie',
-      traits: traits({ zdrowie: { value: 'Choroba afektywna dwubiegunowa' } }),
-    },
-    {
-      id: 'p5', nick: 'Marek', status: 'aktywny', muted: true, lastRevealed: 'zawod',
-      traits: traits({ zawod: { value: 'Radiooperator' } }),
-    },
-    
-    {
-      id: 'p6', nick: 'Ola', status: 'wygnany', muted: false, lastRevealed: 'zawod',
-      traits: traits({ zawod: { value: 'Kucharka' }, zdrowie: { value: 'Zdrowa' } }),
-    },
-  ],
-  debate: { speakerId: 'p1', spoken: [] },
-  timer: { total: 300, remaining: 165, running: false },
-  night: null, // Task 28: patrz kontrakt wyżej
+  lobbyPlayers: [],
+  players: [],
+  debate: { speakerId: null, spoken: [] },
+  timer: { total: 300, remaining: 300, running: false, paused: false },
+  night: null,
   report: null,
-  events: [
-    { id: 'e1', time: '02:45', type: 'Nowy dzień', text: 'Rozpoczął się dzień 2. Wszyscy gracze wrócili do dyskusji.' },
-    { id: 'e2', time: '02:42', type: 'Sabotaż', text: 'Marek został pozbawiony głosu po nocnym sabotażu.' },
-    { id: 'e3', time: '02:38', type: 'Ujawnienie', text: 'Nika ujawniła zawód: Lekarka.' },
-    { id: 'e4', time: '02:30', type: 'Debata', text: 'Gracze zaczynają dyskutować o przydatności zawodów w bunkrze.' },
-  ],
+  pendingAfterMorningPhase: 'day',
+  events: [],
+  connStatus: 'connecting',
+  startError: '',
+  startingGame: false,
 }

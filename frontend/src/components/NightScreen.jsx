@@ -97,8 +97,8 @@ export default function NightScreen() {
               </li>
             ))}
           </ol>
-          {!roster.doctor && (
-            <p className="nt-note">Lekarz i Naukowiec dołączają do gry od 6 graczy.</p>
+          {!roster.scientist && (
+            <p className="nt-note">Naukowiec dołącza do gry od 4 graczy.</p>
           )}
         </div>
       </section>

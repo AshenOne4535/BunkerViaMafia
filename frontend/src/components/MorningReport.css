@@ -1,5 +1,6 @@
 /* Raport poranny na TV (Task 28). Układ jak „Śluza Zamknięta”: baner z werdyktem + dwie kolumny. */
 .mr {
+  --warn: color-mix(in srgb, var(--lime) 45%, var(--danger) 55%);
   grid-column: 1 / -1; min-height: 0; display: grid; gap: 1.4em 2em;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);

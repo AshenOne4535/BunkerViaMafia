@@ -7,7 +7,11 @@ import './CrewGrid.css'
 function statusOf(player, mode, victimId) {
   if (player.status === 'wygnany') return { tone: 'exiled', label: 'Wygnany' }
   if (mode === 'night') return { tone: 'sleep', label: 'Śpi' }
-  if (player.id === victimId) return { tone: 'hit', label: 'Pozbawiony głosu' }
+  const isVictim =
+    victimId != null
+      ? String(player.id).toLowerCase() === String(victimId).toLowerCase()
+      : Boolean(player.muted)
+  if (isVictim) return { tone: 'hit', label: 'Pozbawiony głosu' }
   return { tone: 'ok', label: 'Aktywny' }
 }
 

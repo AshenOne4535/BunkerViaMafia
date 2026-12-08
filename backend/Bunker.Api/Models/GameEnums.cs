@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Bunker.Api.Models;
 
 public enum GamePhase
@@ -26,4 +28,30 @@ public enum TraitCategory
     Hobby = 4,        // Hobby
     Equipment = 5,    // Ekwipunek
     AgeAndGender = 6  // Wiek i Płeć
+}
+
+public enum GameEventType
+{
+    System = 0,
+    PlayerJoined = 1,
+    GameStarted = 2,
+    DayStarted = 3,
+    CardRevealed = 4,
+    TimerWarning = 5,
+    TimerEnded = 6,
+    PhaseChanged = 7,
+    NightAction = 8,
+    PlayerSilenced = 9,
+    Voting = 10
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum InvestigationTag
+{
+    None = 0,        // Brak tagu
+    Trusted = 1,     // Zaufany
+    Suspicious = 2,  // Podejrzany
+    Mafia = 3,       // Zdrajca / Sabotażysta
+    Useful = 4,      // Przydatny w bunkrze
+    VoteOut = 5      // Do wyrzucenia
 }
