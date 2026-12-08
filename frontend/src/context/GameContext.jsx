@@ -23,6 +23,7 @@ import {
   MOCK_GAME,
   buildEmptyTraits,
   createPlayer,
+  mapNightResolutionToReport,
   mapServerEvent,
   mapServerPhase,
   normalizeTraitKey,
@@ -147,6 +148,9 @@ function reducer(state, action) {
           speakerId: orderedForQueue[0]?.id ?? null,
           spoken: [],
         },
+        night: null,
+        report: null,
+        pendingAfterMorningPhase: 'day',
         timer: timerDto
           ? {
               total: timerDto.totalSeconds,
@@ -168,7 +172,12 @@ function reducer(state, action) {
       const dto = action.payload
       if (!dto) return state
       const mappedPhase = mapServerPhase(dto.currentPhase)
-      const nextPhase = state.phase === 'lobby' ? 'lobby' : mappedPhase
+      const nextPhase =
+        state.phase === 'lobby'
+          ? 'lobby'
+          : state.phase === 'morning' && mappedPhase !== 'night' && mappedPhase !== 'ended'
+            ? 'morning'
+            : mappedPhase
 
       return {
         ...state,
@@ -193,9 +202,9 @@ function reducer(state, action) {
       const dto = action.payload
       if (!dto) return state
       const timerDto = dto.timer
-      const nextPhase = mapServerPhase(dto.currentPhase)
+      const nextServerPhase = mapServerPhase(dto.currentPhase)
       const nextDay = dto.currentDay ?? timerDto?.currentDay ?? state.day
-      const isNewDay = nextDay !== state.day && nextPhase === 'day'
+      const isNewDay = nextDay !== state.day && nextServerPhase === 'day'
       const order = activeIds(state.players)
       const shouldClearSilence =
         dto.currentPhase === 'NightActions' ||
@@ -215,9 +224,43 @@ function reducer(state, action) {
         nextPlayers = state.players.map((p) => ({ ...p, muted: false }))
       }
 
+      const leavingNight =
+        dto.previousPhase === 'NightActions' ||
+        state.phase === 'night' ||
+        Boolean(dto.nightResolution)
+
+      let nextUiPhase = nextServerPhase
+      let nextNight = state.night
+      let nextReport
+      let nextPendingPhase = state.pendingAfterMorningPhase
+
+      if (nextServerPhase === 'night') {
+        nextNight = {
+          number: nextDay,
+          ready: 0,
+          total: activeIds(nextPlayers).length,
+        }
+        nextReport = null
+      } else if (leavingNight && (nextServerPhase === 'day' || nextServerPhase === 'vote')) {
+        nextReport = mapNightResolutionToReport(
+          dto.nightResolution ?? { nightDay: state.night?.number ?? Math.max(1, nextDay - 1), effectiveOnDay: nextDay },
+          nextPlayers.length,
+          nextServerPhase,
+          nextDay
+        )
+        nextUiPhase = 'morning'
+        nextPendingPhase = nextServerPhase
+        if (nextNight) {
+          nextNight = { ...nextNight, ready: nextNight.total }
+        }
+      } else {
+        nextNight = null
+        nextReport = null
+      }
+
       return {
         ...state,
-        phase: nextPhase,
+        phase: nextUiPhase,
         day: nextDay,
         totalDays: dto.maxDays ?? timerDto?.maxDays ?? state.totalDays,
         daysProgress: timerDto?.days ?? state.daysProgress,
@@ -226,6 +269,9 @@ function reducer(state, action) {
             ? timerDto.dayProgressPercent
             : state.dayProgressPercent,
         players: nextPlayers,
+        night: nextNight,
+        report: nextReport,
+        pendingAfterMorningPhase: nextPendingPhase,
         debate: isNewDay
           ? { speakerId: order[0] ?? state.debate.speakerId, spoken: [] }
           : state.debate,
@@ -237,6 +283,14 @@ function reducer(state, action) {
               paused: Boolean(timerDto.isPaused),
             }
           : state.timer,
+      }
+    }
+
+    case 'MORNING_DISMISSED': {
+      if (state.phase !== 'morning') return state
+      return {
+        ...state,
+        phase: state.pendingAfterMorningPhase || 'day',
       }
     }
 
@@ -258,10 +312,13 @@ function reducer(state, action) {
       const nextDay = dto.currentDay ?? state.day
       const isNewDay = nextDay !== state.day
       const order = activeIds(state.players)
+      const mappedPhase = mapServerPhase(dto.currentPhase)
+      const keepMorning =
+        state.phase === 'morning' && mappedPhase !== 'night' && mappedPhase !== 'ended'
 
       return {
         ...state,
-        phase: state.phase === 'lobby' ? 'lobby' : mapServerPhase(dto.currentPhase),
+        phase: state.phase === 'lobby' ? 'lobby' : keepMorning ? 'morning' : mappedPhase,
         day: nextDay,
         totalDays: dto.maxDays ?? state.totalDays,
         daysProgress: dto.days ?? state.daysProgress,
@@ -360,7 +417,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     phaseRef.current = state.phase
   }, [state.room?.code, state.phase])
 
-  // Inicjalizacja pokoju na serwerze i połączenia SignalR (Task 7, 10, 16, 19, 20)
+  // Inicjalizacja pokoju na serwerze i połączenia SignalR (Task 7, 10, 16, 19, 20, 23, 25, 28)
   useEffect(() => {
     let cancelled = false
     let connection = null
@@ -385,14 +442,12 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
           }
         })
 
-        // Task 19: Nowe wydarzenie w Feedzie Wydarzeń
         connection.on('GameEventCreated', (eventDto) => {
           if (!cancelled && eventDto) {
             dispatch({ type: 'EVENT_ADDED', event: mapServerEvent(eventDto) })
           }
         })
 
-        // Task 20: Serwerowy zegar dyskusji + postęp dni
         connection.on('TimerUpdated', (timerDto) => {
           if (!cancelled && timerDto) {
             dispatch({ type: 'TIMER_UPDATED', payload: timerDto })
@@ -405,21 +460,18 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
           }
         })
 
-        // Task 23: Zmiana fazy gry z maszyny stanów Dzień / Noc / Finał / Koniec
         connection.on('PhaseChanged', (phaseResult) => {
           if (!cancelled && phaseResult) {
             dispatch({ type: 'PHASE_CHANGED', payload: phaseResult })
           }
         })
 
-        // Task 16: Gracz odsłonił kartę cechy ze smartfona
         connection.on('CardRevealed', (revealPayload) => {
           if (!cancelled && revealPayload) {
             dispatch({ type: 'CARD_REVEALED', payload: revealPayload })
           }
         })
 
-        // Task 25: Aktualizacja listy graczy pozbawionych głosu po nocnym sabotażu
         connection.on('SilencedPlayersUpdated', (payload) => {
           if (!cancelled && payload) {
             dispatch({
@@ -488,16 +540,10 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
 
     dispatch({ type: 'GAME_START_PENDING' })
     try {
-      // 1. Zapisz ustawienia gry z panelu Hosta (Task 20)
       const updatedRoom = await updateRoomSettings(code, settings)
-
-      // 2. Przydziel po 6 kart cech wszystkim graczom (Task 14)
       await assignRoomCards(code)
-
-      // 3. Wylosuj tajne role + uruchom Dzień 1 i serwerowy zegar (Task 13 + Task 20)
       const rolesData = await assignRoomRoles(code)
 
-      // 4. Pobierz początkowy stan kart (zamaskowane dla TV), wydarzeń i zegara
       const [publicCards, rawEvents, fallbackTimer] = await Promise.all([
         getRoomPublicCards(code).catch(() => []),
         getRoomEvents(code, 50).catch(() => []),
@@ -590,6 +636,31 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     }
   }, [])
 
+  const endNight = useCallback(async () => {
+    const code = roomCodeRef.current
+    if (!code || code === '....') return
+    try {
+      const result = await advanceRoomNextPhase(code)
+      dispatch({ type: 'PHASE_CHANGED', payload: result })
+    } catch (err) {
+      console.error('Błąd zakończenia nocy:', err)
+    }
+  }, [])
+
+  const startDay = useCallback(async () => {
+    const code = roomCodeRef.current
+    dispatch({ type: 'MORNING_DISMISSED' })
+    if (!code || code === '....') return
+    if (state.timer.paused) {
+      try {
+        const dto = await resumeRoomTimer(code)
+        dispatch({ type: 'TIMER_UPDATED', payload: dto })
+      } catch (err) {
+        console.error('Błąd wznowienia zegara dnia:', err)
+      }
+    }
+  }, [state.timer.paused])
+
   const startVoting = useCallback(async () => {
     const code = roomCodeRef.current
     if (!code || code === '....') return
@@ -632,6 +703,8 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
       selectSpeaker: (playerId) => dispatch({ type: 'SELECT_SPEAKER', playerId }),
       setPhase: (phase) => dispatch({ type: 'SET_PHASE', phase }),
       startNight,
+      endNight,
+      startDay,
       startVoting,
       endGame,
     }
@@ -643,6 +716,8 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     advanceNextDay,
     advanceNextPhase,
     startNight,
+    endNight,
+    startDay,
     startVoting,
     endGame,
   ])
