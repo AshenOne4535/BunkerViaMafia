@@ -22,6 +22,47 @@ namespace Bunker.Api.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Bunker.Api.Models.NightAction", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ActionType")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ActorPlayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsResolved")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("RoomId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("RoundNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("TargetPlayerId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorPlayerId");
+
+                    b.HasIndex("TargetPlayerId");
+
+                    b.HasIndex("RoomId", "RoundNumber", "ActorPlayerId")
+                        .IsUnique();
+
+                    b.ToTable("NightActions");
+                });
+
             modelBuilder.Entity("Bunker.Api.Models.Player", b =>
                 {
                     b.Property<Guid>("Id")
@@ -412,7 +453,243 @@ namespace Bunker.Api.Migrations
                             Category = 6,
                             Description = "Emeryt, duże doświadczenie, ale ograniczona wydolność fizyczna",
                             Value = "Mężczyzna, 68 lat"
+                        },
+                        new
+                        {
+                            Id = 31,
+                            Category = 1,
+                            Description = "Potrafi łagodzić konflikty i przeciwdziałać panice w grupie",
+                            Value = "Psycholog kryzysowy"
+                        },
+                        new
+                        {
+                            Id = 32,
+                            Category = 1,
+                            Description = "Utrzymuje zasilanie awaryjne i naprawia instalacje elektryczne",
+                            Value = "Elektryk wysokich napięć"
+                        },
+                        new
+                        {
+                            Id = 33,
+                            Category = 1,
+                            Description = "Potrafi oczyszczać wodę i analizować skażenia",
+                            Value = "Chemik laboratoryjny"
+                        },
+                        new
+                        {
+                            Id = 34,
+                            Category = 1,
+                            Description = "Racjonalnie zarządza zapasami żywności dla dużej grupy",
+                            Value = "Kucharz wojskowy"
+                        },
+                        new
+                        {
+                            Id = 35,
+                            Category = 1,
+                            Description = "Świetnie negocjuje, lecz nie ma umiejętności technicznych",
+                            Value = "Prawnik korporacyjny"
+                        },
+                        new
+                        {
+                            Id = 36,
+                            Category = 2,
+                            Description = "Źle znosi silny stres i długotrwały wysiłek fizyczny",
+                            Value = "Nadciśnienie tętnicze"
+                        },
+                        new
+                        {
+                            Id = 37,
+                            Category = 2,
+                            Description = "Rzadko śpi, ale może pełnić warty nocne",
+                            Value = "Bezsenność przewlekła"
+                        },
+                        new
+                        {
+                            Id = 38,
+                            Category = 2,
+                            Description = "Ma trudności z usłyszeniem cichych rozmów i alarmów",
+                            Value = "Ubytek słuchu (50%)"
+                        },
+                        new
+                        {
+                            Id = 39,
+                            Category = 2,
+                            Description = "Przez kilka tygodni ograniczona sprawność fizyczna",
+                            Value = "Złamana ręka w gipsie"
+                        },
+                        new
+                        {
+                            Id = 40,
+                            Category = 2,
+                            Description = "Organizm lepiej znosi podwyższony poziom radiacji",
+                            Value = "Wysoka odporność na promieniowanie"
+                        },
+                        new
+                        {
+                            Id = 41,
+                            Category = 3,
+                            Description = "Mdleje na widok krwi i poważnych ran",
+                            Value = "Hemofobia"
+                        },
+                        new
+                        {
+                            Id = 42,
+                            Category = 3,
+                            Description = "Lęk przed otwartą przestrzenią — w bunkrze czuje się bezpiecznie",
+                            Value = "Agorafobia"
+                        },
+                        new
+                        {
+                            Id = 43,
+                            Category = 3,
+                            Description = "Paniczny lęk przed ogniem i dymem",
+                            Value = "Pirofobia"
+                        },
+                        new
+                        {
+                            Id = 44,
+                            Category = 3,
+                            Description = "Paraliżujący strach przed popełnieniem błędu w kluczowym momencie",
+                            Value = "Atychifobia"
+                        },
+                        new
+                        {
+                            Id = 45,
+                            Category = 3,
+                            Description = "Silny niepokój przy głośnych dźwiękach i alarmach",
+                            Value = "Fonofobia"
+                        },
+                        new
+                        {
+                            Id = 46,
+                            Category = 4,
+                            Description = "Ukończone kursy KPP i wolontariat medyczny",
+                            Value = "Pierwsza pomoc i ratownictwo"
+                        },
+                        new
+                        {
+                            Id = 47,
+                            Category = 4,
+                            Description = "Potrafi naprawiać zamki, zawiasy i metalowe konstrukcje",
+                            Value = "Majsterkowanie i spawanie"
+                        },
+                        new
+                        {
+                            Id = 48,
+                            Category = 4,
+                            Description = "Świetna orientacja w terenie bez GPS",
+                            Value = "Amatorska astronomia"
+                        },
+                        new
+                        {
+                            Id = 49,
+                            Category = 4,
+                            Description = "Celnie strzela i potrafi konserwować broń",
+                            Value = "Strzelectwo sportowe"
+                        },
+                        new
+                        {
+                            Id = 50,
+                            Category = 4,
+                            Description = "Rozwija cierpliwość, ale nie pomaga w przetrwaniu",
+                            Value = "Kolekcjonowanie znaczków"
+                        },
+                        new
+                        {
+                            Id = 51,
+                            Category = 5,
+                            Description = "Zapewniają czystą wodę pitną na wiele miesięcy",
+                            Value = "Filtry do uzdatniania wody"
+                        },
+                        new
+                        {
+                            Id = 52,
+                            Category = 5,
+                            Description = "Pozwala na komunikację podczas wypraw poza bunkier",
+                            Value = "Zestaw krótkofalówek (4 szt.)"
+                        },
+                        new
+                        {
+                            Id = 53,
+                            Category = 5,
+                            Description = "Chroni drogi oddechowe przy wyjściu na powierzchnię",
+                            Value = "Maska przeciwgazowa z filtrami"
+                        },
+                        new
+                        {
+                            Id = 54,
+                            Category = 5,
+                            Description = "Awaryjne źródło światła i energii",
+                            Value = "Powerbank solarny i latarki LED"
+                        },
+                        new
+                        {
+                            Id = 55,
+                            Category = 5,
+                            Description = "Bezużyteczna w świecie po katastrofie",
+                            Value = "Walizka z gotówką"
+                        },
+                        new
+                        {
+                            Id = 56,
+                            Category = 6,
+                            Description = "Młoda, bardzo dobra sprawność fizyczna, płodna",
+                            Value = "Kobieta, 22 lata"
+                        },
+                        new
+                        {
+                            Id = 57,
+                            Category = 6,
+                            Description = "Wysoka wytrzymałość fizyczna, płodny",
+                            Value = "Mężczyzna, 31 lat"
+                        },
+                        new
+                        {
+                            Id = 58,
+                            Category = 6,
+                            Description = "Opanowana, duże doświadczenie organizacyjne",
+                            Value = "Kobieta, 41 lat"
+                        },
+                        new
+                        {
+                            Id = 59,
+                            Category = 6,
+                            Description = "Stabilny emocjonalnie, umiarkowana kondycja",
+                            Value = "Mężczyzna, 52 lata"
+                        },
+                        new
+                        {
+                            Id = 60,
+                            Category = 6,
+                            Description = "Ogromna wiedza życiowa, ograniczona wydolność fizyczna",
+                            Value = "Kobieta, 63 lata"
                         });
+                });
+
+            modelBuilder.Entity("Bunker.Api.Models.NightAction", b =>
+                {
+                    b.HasOne("Bunker.Api.Models.Player", "ActorPlayer")
+                        .WithMany()
+                        .HasForeignKey("ActorPlayerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Bunker.Api.Models.Room", "Room")
+                        .WithMany()
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Bunker.Api.Models.Player", "TargetPlayer")
+                        .WithMany()
+                        .HasForeignKey("TargetPlayerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ActorPlayer");
+
+                    b.Navigation("Room");
+
+                    b.Navigation("TargetPlayer");
                 });
 
             modelBuilder.Entity("Bunker.Api.Models.Player", b =>

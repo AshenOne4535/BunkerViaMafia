@@ -40,3 +40,13 @@ public enum InvestigationTag
     Useful = 4,      // Przydatny w bunkrze (Корисний)
     VoteOut = 5      // Do wyrzucenia (На виліт)
 }
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum NightActionType
+{
+    Skip = 0,        // Пропуск ходу
+    Kill = 1,        // Усунення / саботаж (Мафія)
+    Heal = 2,        // Лікування / захист (Лікар)
+    Investigate = 3, // Перевірка гравця (Детектив / Комісар)
+    Block = 4        // Блокування дії гравця
+}
