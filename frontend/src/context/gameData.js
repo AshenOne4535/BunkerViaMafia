@@ -33,6 +33,36 @@ const traits = (open = {}) =>
     ]),
   )
 
+// Skład ról nocnych wg liczby graczy (prezentacja „Skalowanie gry”):
+// 4–6 graczy: 1 Zarażony, 7–8: 2 Zarażonych; Lekarz i Naukowiec od 6 graczy.
+// To jawna zasada gry (nie zdradza, KTO ma rolę), więc TV może ją pokazać.
+export function nightRoster(playerCount) {
+  return {
+    infected: playerCount >= 7 ? 2 : 1,
+    doctor: playerCount >= 6,
+    scientist: playerCount >= 6,
+  }
+}
+
+/*
+ * Kontrakt fazy nocy i raportu porannego (Task 28). Serwer wysyła je przez SYNC.
+ * Ekran TV dostaje WYŁĄCZNIE dane jawne: bez ról, bez celów Lekarza/Naukowca.
+ *
+ * night = {
+ *   number: 2,          // numer nocy (= numer dnia, który się właśnie skończył)
+ *   ready: 3,           // ile telefonów zatwierdziło nocny ekran (wszyscy klikają, także Ocalali)
+ *   total: 5,           // ile telefonów bierze udział (aktywni gracze)
+ * }
+ *
+ * report = {
+ *   night: 2,
+ *   sabotage: 'hit' | 'blocked' | 'none',  // trafiony / Lekarz ochronił cel / brak celu
+ *   victimId: 'p5' | null,                 // tylko przy 'hit'
+ *   scientistUsed: true | false | null,    // null = brak Naukowca w tej grze
+ * }
+ */
+export const SABOTAGE = { HIT: 'hit', BLOCKED: 'blocked', NONE: 'none' }
+
 // Gracz z lobby → gracz w grze (wszystkie karty zakryte)
 export const createPlayer = (lobbyPlayer) => ({
   id: lobbyPlayer.id,
@@ -49,7 +79,7 @@ export const MOCK_GAME = {
   day: 2,
   totalDays: 5,
   topic: 'Publiczna debata o przydatności',
-  settings: { nightSeconds: 60 },
+  settings: { dayMinutes: 5, nightSeconds: 60 },
   disaster: {
     name: 'Echo Zero',
     description:
@@ -97,6 +127,8 @@ export const MOCK_GAME = {
   ],
   debate: { speakerId: 'p1', spoken: [] },
   timer: { total: 300, remaining: 165, running: false },
+  night: null, // Task 28: patrz kontrakt wyżej
+  report: null,
   events: [
     { id: 'e1', time: '02:45', type: 'Nowy dzień', text: 'Rozpoczął się dzień 2. Wszyscy gracze wrócili do dyskusji.' },
     { id: 'e2', time: '02:42', type: 'Sabotaż', text: 'Marek został pozbawiony głosu po nocnym sabotażu.' },

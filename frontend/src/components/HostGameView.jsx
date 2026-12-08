@@ -3,6 +3,8 @@ import { useGame } from '../context/GameContext.jsx'
 import { formatTime } from '../context/gameData.js'
 import MainBoard from './MainBoard.jsx'
 import AllPlayers from './AllPlayers.jsx'
+import NightScreen from './NightScreen.jsx'
+import MorningReport from './MorningReport.jsx'
 import './HostLobby.css' // wspólne z lobby: tło, nagłówek, stopka, skalowanie (.host*)
 import './HostGameView.css'
 
@@ -20,19 +22,20 @@ const CONNECTION = {
 const PHASE_COPY = {
   day: { eyebrow: 'Faza dnia: dyskusja', label: 'Dyskusja' },
   night: { eyebrow: 'Faza nocy', title: 'Tajne akcje na telefonach', label: 'Noc' },
+  morning: { eyebrow: 'Świt', title: 'Raport poranny', label: 'Raport poranny' },
   vote: { eyebrow: 'Rada końcowa', title: 'Głosowanie: kto wchodzi do bunkra', label: 'Głosowanie' },
 }
 
-function TimerCard() {
+function TimerCard({ label = 'Czas dyskusji' }) {
   const { timer } = useGame()
   const { remaining, total } = timer
   const state = remaining === 0 ? 'is-expired' : remaining <= 10 ? 'is-danger' : remaining <= 30 ? 'is-warning' : ''
   const pct = total > 0 ? (remaining / total) * 100 : 0
 
   return (
-    <div className={`hg-timer ${state}`} role="timer" aria-label="Czas dyskusji">
+    <div className={`hg-timer ${state}`} role="timer" aria-label={label}>
       <div className="hg-timer__row">
-        <span>{remaining === 0 ? 'Czas minął' : 'Czas dyskusji'}</span>
+        <span>{remaining === 0 ? 'Czas minął' : label}</span>
         <span>{Math.floor(total / 60)}:{String(total % 60).padStart(2, '0')}</span>
       </div>
       <div className="hg-timer__time">{formatTime(remaining)}</div>
@@ -70,15 +73,35 @@ function DayTabs() {
  *  - connection   'stable' | 'connecting' | 'lost'
  */
 export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, connection = 'stable' }) {
-  const { phase, day, totalDays, room, topic, timer, settings, setPhase, startNight, startVoting } = useGame()
+  const {
+    phase, day, totalDays, room, topic, timer, settings, night, report,
+    setPhase, startNight, startVoting, endNight, startDay,
+  } = useGame()
   const copy = PHASE_COPY[phase] ?? PHASE_COPY.day
   const conn = CONNECTION[connection] ?? CONNECTION.lost
   const isDay = phase === 'day'
+  const isNight = phase === 'night'
+  const isMorning = phase === 'morning'
   const lastDay = day >= totalDays
   const debateState = timer.remaining === 0 ? 'zakończona' : timer.running ? 'trwa' : 'wstrzymana'
+  const nightNo = night?.number ?? report?.night ?? day
+  const dayLength = formatTime((settings.dayMinutes ?? 5) * 60)
+
+  const eyebrow = isDay
+    ? `Dzień ${day} — ${copy.eyebrow}`
+    : isNight
+      ? `Noc ${nightNo} — ${copy.eyebrow}`
+      : isMorning
+        ? `${copy.eyebrow} — noc ${nightNo} dobiegła końca`
+        : copy.eyebrow
+  const footerTag = isNight
+    ? `NOC ${nightNo} / TAJNE AKCJE`
+    : isMorning
+      ? `NOC ${nightNo} / RAPORT PORANNY`
+      : `DZIEŃ ${day} / ${copy.label.toUpperCase()}`
 
   return (
-    <div className="host host-game">
+    <div className={`host host-game host-game--${phase}`}>
       <header className="host-header">
         <div className="host-brand">
           <img className="host-brand__logo" src={logo} alt="" />
@@ -113,10 +136,11 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
 
       <section className="hg-hero">
         <div>
-          <p className="hg-hero__eyebrow">{isDay ? `Dzień ${day} — ${copy.eyebrow}` : copy.eyebrow}</p>
+          <p className="hg-hero__eyebrow">{eyebrow}</p>
           <h1 className="hg-hero__title">{isDay ? topic : copy.title}</h1>
         </div>
         {isDay && <TimerCard />}
+        {isNight && <TimerCard label="Czas nocy" />}
       </section>
 
       <DayTabs />
@@ -127,6 +151,10 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
             <MainBoard />
             <AllPlayers />
           </>
+        ) : isNight ? (
+          <NightScreen />
+        ) : isMorning ? (
+          <MorningReport />
         ) : (
           <div className="hg-placeholder">
             <p>Ekran fazy „{copy.label}” jest w przygotowaniu.</p>
@@ -153,10 +181,36 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
         </div>
       )}
 
+      {isNight && (
+        <div className="hg-bottom">
+          <div>
+            <p className="hg-bottom__title">Noc {nightNo} • {timer.remaining === 0 ? 'czas minął' : 'tajne akcje trwają'}</p>
+            <p className="hg-bottom__hint">
+              Następna faza: raport poranny • noc kończy się po czasie lub gdy wszystkie telefony są gotowe
+            </p>
+          </div>
+          <button type="button" className="hg-ghost hg-ghost--lg" onClick={() => endNight()}>
+            Zakończ noc teraz <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      )}
+
+      {isMorning && (
+        <div className="hg-bottom">
+          <div>
+            <p className="hg-bottom__title">Raport poranny • noc {nightNo}</p>
+            <p className="hg-bottom__hint">Następna faza: dzień {day + 1} • dyskusja • {dayLength}</p>
+          </div>
+          <button type="button" className="hg-cta" onClick={startDay}>
+            Rozpocznij dzień {day + 1} <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      )}
+
       <footer className="host-footer">
         <span>B-07 / PROTOKÓŁ PRZETRWANIA</span>
         <span className="host-footer__tags">
-          DZIEŃ {day} / {copy.label.toUpperCase()} • TELEFONY = TAJNE KONTROLERY
+          {footerTag} • TELEFONY = TAJNE KONTROLERY
         </span>
         <span className={`host-footer__conn host-footer__conn--${conn.tone}`}>
           <span className="dot" aria-hidden="true" />

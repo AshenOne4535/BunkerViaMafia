@@ -27,6 +27,7 @@
   transition: border-color 0.15s;
 }
 .hg-ghost:hover { border-color: var(--lime); }
+.hg-ghost--lg { display: inline-flex; align-items: center; gap: 0.8em; padding: 0.8em 1.8em; font-size: 1em; text-transform: uppercase; }
 .hg-ghost:focus-visible,
 .hg-cta:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 
