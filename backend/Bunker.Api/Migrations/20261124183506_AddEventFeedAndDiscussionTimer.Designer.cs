@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Bunker.Api.Migrations
 {
     [DbContext(typeof(BunkerDbContext))]
-    [Migration("20261201171529_AddInvestigationNotesAndTags")]
-    partial class AddInvestigationNotesAndTags
+    [Migration("20261124183506_AddEventFeedAndDiscussionTimer")]
+    partial class AddEventFeedAndDiscussionTimer
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -24,6 +24,46 @@ namespace Bunker.Api.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("Bunker.Api.Models.GameEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorNickname")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<Guid?>("ActorPlayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Day")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EventType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<int>("Phase")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RoomId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RoomId", "CreatedAt");
+
+                    b.ToTable("GameEvents");
+                });
 
             modelBuilder.Entity("Bunker.Api.Models.Player", b =>
                 {
@@ -65,40 +105,6 @@ namespace Bunker.Api.Migrations
                     b.HasIndex("RoomId");
 
                     b.ToTable("Players");
-                });
-
-            modelBuilder.Entity("Bunker.Api.Models.PlayerNote", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<Guid>("AuthorPlayerId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("NoteText")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<int>("Tag")
-                        .HasColumnType("integer");
-
-                    b.Property<Guid>("TargetPlayerId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TargetPlayerId");
-
-                    b.HasIndex("AuthorPlayerId", "TargetPlayerId")
-                        .IsUnique();
-
-                    b.ToTable("PlayerNotes");
                 });
 
             modelBuilder.Entity("Bunker.Api.Models.PlayerTraitCard", b =>
@@ -161,6 +167,9 @@ namespace Bunker.Api.Migrations
                     b.Property<bool>("IsSoundEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsTimerPaused")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("MaxDays")
                         .HasColumnType("integer");
 
@@ -169,6 +178,15 @@ namespace Bunker.Api.Migrations
 
                     b.Property<int>("NightDurationSeconds")
                         .HasColumnType("integer");
+
+                    b.Property<int?>("PausedRemainingSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("PhaseEndsAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PhaseStartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("VotingDurationSeconds")
                         .HasColumnType("integer");
@@ -418,6 +436,17 @@ namespace Bunker.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Bunker.Api.Models.GameEvent", b =>
+                {
+                    b.HasOne("Bunker.Api.Models.Room", "Room")
+                        .WithMany("Events")
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Room");
+                });
+
             modelBuilder.Entity("Bunker.Api.Models.Player", b =>
                 {
                     b.HasOne("Bunker.Api.Models.Room", "Room")
@@ -427,25 +456,6 @@ namespace Bunker.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Room");
-                });
-
-            modelBuilder.Entity("Bunker.Api.Models.PlayerNote", b =>
-                {
-                    b.HasOne("Bunker.Api.Models.Player", "AuthorPlayer")
-                        .WithMany()
-                        .HasForeignKey("AuthorPlayerId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Bunker.Api.Models.Player", "TargetPlayer")
-                        .WithMany()
-                        .HasForeignKey("TargetPlayerId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("AuthorPlayer");
-
-                    b.Navigation("TargetPlayer");
                 });
 
             modelBuilder.Entity("Bunker.Api.Models.PlayerTraitCard", b =>
@@ -474,6 +484,8 @@ namespace Bunker.Api.Migrations
 
             modelBuilder.Entity("Bunker.Api.Models.Room", b =>
                 {
+                    b.Navigation("Events");
+
                     b.Navigation("Players");
                 });
 

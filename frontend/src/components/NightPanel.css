@@ -1,0 +1,160 @@
+/* Nocny panel Zdrajcy (Task 24). Tylko zmienne z motywu (index.css). */
+
+.night {
+  margin-bottom: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  border-radius: 3px;
+  color: var(--text);
+  font-family: var(--font-head);
+}
+
+.night :where(p, ul, h2) {
+  margin: 0;
+}
+
+.night__kicker {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: var(--danger);
+}
+
+.night__title {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--text-h);
+}
+
+.night__hint {
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.night__list {
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.night__option {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  font-family: var(--font-head);
+  font-size: 17px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.night__option--active {
+  border-color: var(--danger);
+  background: var(--bg-muted);
+}
+
+.night__option:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.night__radio {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+}
+
+.night__option--active .night__radio {
+  border-color: var(--danger);
+  background: radial-gradient(circle, var(--danger) 0 45%, transparent 50%);
+}
+
+.night__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.night__confirm {
+  min-height: 50px;
+  background: var(--danger);
+  border: 1px solid var(--danger);
+  border-radius: 3px;
+  color: #fff;
+  font-family: var(--font-head);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+
+.night__confirm:disabled {
+  background: var(--bg-muted);
+  border-color: var(--border);
+  color: var(--muted);
+  cursor: default;
+}
+
+.night__error {
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--danger);
+}
+
+.night__done {
+  padding: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--danger-border);
+  border-radius: 3px;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: var(--text-h);
+}
+
+.night__status {
+  text-align: center;
+  font-size: 14px;
+  letter-spacing: 0.15em;
+  color: var(--muted);
+}
+
+.night__status--error {
+  color: var(--danger);
+}
+
+.night__status-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.night__retry {
+  min-height: 44px;
+  padding: 0 20px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  font-family: var(--font-head);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}

@@ -13,6 +13,7 @@ public class BunkerDbContext : DbContext
     public DbSet<Player> Players => Set<Player>();
     public DbSet<TraitCard> TraitCards => Set<TraitCard>();
     public DbSet<PlayerTraitCard> PlayerTraitCards => Set<PlayerTraitCard>();
+    public DbSet<GameEvent> GameEvents => Set<GameEvent>();
     public DbSet<PlayerNote> PlayerNotes => Set<PlayerNote>();
     public DbSet<NightAction> NightActions => Set<NightAction>();
 
@@ -29,6 +30,15 @@ public class BunkerDbContext : DbContext
             .WithMany(r => r.Players)
             .HasForeignKey(p => p.RoomId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<GameEvent>()
+            .HasOne(e => e.Room)
+            .WithMany(r => r.Events)
+            .HasForeignKey(e => e.RoomId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<GameEvent>()
+            .HasIndex(e => new { e.RoomId, e.CreatedAt });
 
         modelBuilder.Entity<PlayerTraitCard>()
             .HasOne(pt => pt.Player)
@@ -57,7 +67,7 @@ public class BunkerDbContext : DbContext
             .HasOne(n => n.TargetPlayer)
             .WithMany()
             .HasForeignKey(n => n.TargetPlayerId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<PlayerNote>()
             .HasIndex(n => new { n.AuthorPlayerId, n.TargetPlayerId })

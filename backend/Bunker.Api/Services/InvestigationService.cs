@@ -4,8 +4,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bunker.Api.Services;
 
+public record InvestigationTagOptionDto(
+    string Value,
+    string Label,
+    string Tone // "neutral" | "ok" | "warn" | "danger"
+);
+
 public class InvestigationService
 {
+    private const int MaxNoteLength = 500;
     private readonly BunkerDbContext _context;
 
     public InvestigationService(BunkerDbContext context)
@@ -13,25 +20,16 @@ public class InvestigationService
         _context = context;
     }
 
-    /// <summary>
-    /// Повертає список доступних швидких тегів для інтерфейсу смартфона.
-    /// </summary>
-    public IReadOnlyList<object> GetAvailableTags()
-    {
-        return new List<object>
-        {
-            new { value = InvestigationTag.None.ToString(), label = "Brak tagu" },
-            new { value = InvestigationTag.Trusted.ToString(), label = "Zaufany" },
-            new { value = InvestigationTag.Suspicious.ToString(), label = "Podejrzany" },
-            new { value = InvestigationTag.Mafia.ToString(), label = "Mafia" },
-            new { value = InvestigationTag.Useful.ToString(), label = "Przydatny w bunkrze" },
-            new { value = InvestigationTag.VoteOut.ToString(), label = "Do wyrzucenia" }
-        };
-    }
+    public IReadOnlyList<InvestigationTagOptionDto> GetAvailableTags() =>
+    [
+        new(InvestigationTag.None.ToString(), "Brak tagu", "neutral"),
+        new(InvestigationTag.Trusted.ToString(), "Zaufany", "ok"),
+        new(InvestigationTag.Useful.ToString(), "Przydatny", "ok"),
+        new(InvestigationTag.Suspicious.ToString(), "Podejrzany", "warn"),
+        new(InvestigationTag.Mafia.ToString(), "Zdrajca", "danger"),
+        new(InvestigationTag.VoteOut.ToString(), "Do wyrzucenia", "danger")
+    ];
 
-    /// <summary>
-    /// Зберігає або оновлює швидкий тег та/або нотатку гравця про іншого гравця в кімнаті.
-    /// </summary>
     public async Task<PlayerNote> SaveOrUpdateNoteAsync(
         string roomCode,
         Guid authorPlayerId,
@@ -39,21 +37,35 @@ public class InvestigationService
         InvestigationTag tag,
         string? noteText)
     {
+        if (string.IsNullOrWhiteSpace(roomCode))
+            throw new InvalidOperationException("Kod pokoju jest wymagany.");
+
+        if (authorPlayerId == Guid.Empty || targetPlayerId == Guid.Empty)
+            throw new InvalidOperationException("Identyfikatory graczy są wymagane.");
+
+        if (authorPlayerId == targetPlayerId)
+            throw new InvalidOperationException("Nie można zapisywać notatek śledztwa o samym sobie.");
+
         var code = roomCode.ToUpper().Trim();
 
         var playersInRoom = await _context.Players
+            .AsNoTracking()
             .Where(p => p.Room != null && p.Room.Code == code &&
                         (p.Id == authorPlayerId || p.Id == targetPlayerId))
             .Select(p => p.Id)
             .ToListAsync();
 
         if (!playersInRoom.Contains(authorPlayerId))
-            throw new InvalidOperationException("Автора нотатки не знайдено у вказаній кімнаті.");
+            throw new InvalidOperationException("Autor notatki nie został znaleziony w podanym pokoju.");
 
         if (!playersInRoom.Contains(targetPlayerId))
-            throw new InvalidOperationException("Цільового гравця не знайдено у вказаній кімнаті.");
+            throw new InvalidOperationException("Wybrany gracz nie został znaleziony w podanym pokoju.");
 
         var normalizedText = (noteText ?? string.Empty).Trim();
+        if (normalizedText.Length > MaxNoteLength)
+        {
+            normalizedText = normalizedText[..MaxNoteLength];
+        }
 
         var existingNote = await _context.PlayerNotes
             .FirstOrDefaultAsync(n =>
@@ -76,7 +88,10 @@ public class InvestigationService
         else
         {
             existingNote.Tag = tag;
-            existingNote.NoteText = normalizedText;
+            if (noteText != null)
+            {
+                existingNote.NoteText = normalizedText;
+            }
             existingNote.UpdatedAt = DateTime.UtcNow;
         }
 
@@ -84,11 +99,11 @@ public class InvestigationService
         return existingNote;
     }
 
-    /// <summary>
-    /// Повертає всі приватні нотатки та теги конкретного гравця в кімнаті.
-    /// </summary>
     public async Task<List<PlayerNote>> GetPlayerNotesAsync(string roomCode, Guid authorPlayerId)
     {
+        if (string.IsNullOrWhiteSpace(roomCode))
+            throw new InvalidOperationException("Kod pokoju jest wymagany.");
+
         var code = roomCode.ToUpper().Trim();
 
         return await _context.PlayerNotes
