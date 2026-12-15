@@ -1,0 +1,78 @@
+/* Panel końca gry na telefonie (Task 40). Tylko zmienne z motywu (index.css). */
+
+.gameover {
+  margin-bottom: 16px;
+  padding: 22px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--accent-border);
+  border-radius: 3px;
+  color: var(--text);
+  font-family: var(--font-head);
+}
+
+.gameover :where(p, h2) {
+  margin: 0;
+}
+
+.gameover__kicker {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: var(--lime);
+}
+
+.gameover__title {
+  font-size: clamp(20px, 6vw, 26px);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+
+.gameover__text {
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.gameover__text strong {
+  color: var(--text-h);
+  font-family: var(--font-mono);
+  letter-spacing: 0.1em;
+}
+
+.gameover__btn {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 6px;
+  padding: 0 16px;
+  background: var(--lime);
+  border: 0;
+  border-radius: 3px;
+  color: var(--on-lime);
+  font-family: var(--font-head);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+
+.gameover__btn:hover {
+  filter: brightness(1.08);
+}
+
+.gameover__btn:focus-visible {
+  outline: 2px solid var(--text-h);
+  outline-offset: 2px;
+}
+
+@media (max-width: 359px) {
+  .gameover__btn {
+    font-size: 15px;
+    letter-spacing: 0.06em;
+  }
+}

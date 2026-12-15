@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { ThemeProvider } from './context/ThemeContext'
 import { GameProvider, useGame } from './context/GameContext.jsx'
 import JoinForm from './components/JoinForm'
@@ -49,6 +49,18 @@ function AppContent() {
   // Stan ekranu smartfona gracza (Task 11 -> Task 12 -> Task 15/16)
   const [joined, setJoined] = useState(null)
   const [gameStarted, setGameStarted] = useState(false)
+  // Task 40: powrót do poczekalni po finale (ten sam pokój, bez ponownego wpisywania kodu)
+  const [afterGame, setAfterGame] = useState(false)
+
+  const handleGameStart = useCallback(() => {
+    setAfterGame(false)
+    setGameStarted(true)
+  }, [])
+
+  const handleBackToLobby = useCallback(() => {
+    setAfterGame(true)
+    setGameStarted(false)
+  }, [])
 
   if (isHost) {
     return (
@@ -79,12 +91,13 @@ function AppContent() {
             roomCode={joined.code}
             nick={joined.nick}
             playerId={joined.player?.id}
-            onGameStart={() => setGameStarted(true)}
+            afterGame={afterGame}
+            onGameStart={handleGameStart}
           />
           {import.meta.env.DEV && (
             <button
               type="button"
-              onClick={() => setGameStarted(true)}
+              onClick={handleGameStart}
               style={{ margin: '0 auto 12px', fontSize: 12, color: 'var(--muted)', background: 'none', border: 0, cursor: 'pointer' }}
             >
               [dev] symuluj start gry →
@@ -92,7 +105,13 @@ function AppContent() {
           )}
         </>
       )}
-      {joined && gameStarted && <YourCard roomCode={joined.code} playerId={joined.player?.id} />}
+      {joined && gameStarted && (
+        <YourCard
+          roomCode={joined.code}
+          playerId={joined.player?.id}
+          onBackToLobby={handleBackToLobby}
+        />
+      )}
     </div>
   )
 }

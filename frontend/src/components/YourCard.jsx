@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getMyCard, revealMyTraitCard } from '../api/myCard'
 import './YourCard.css'
 import * as signalR from '@microsoft/signalr'
 import NotesPanel from './NotesPanel'
 import NightPanel from './NightPanel'
 import NightWaiting from './NightWaiting'
+import GameOverPanel from './GameOverPanel'
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://localhost:7110'
 
@@ -18,6 +19,9 @@ const ROLES = {
 
 // Role z akcją nocną (Task 24: Zdrajca, Task 27: Lekarz i Naukowiec).
 const NIGHT_ACTION_ROLES = ['Traitor', 'Doctor', 'Scientist']
+
+// Task 40: zdarzenia SignalR oznaczające restart pokoju po finale (Task 37 / 39) -> powrót do poczekalni.
+const ROOM_RESET_EVENTS = ['GameRestarted', 'RoomReset', 'GameReset', 'ReturnedToLobby']
 
 // Fazy gry (GamePhase) -> podpis pod paskiem górnym.
 const PHASES = {
@@ -152,7 +156,7 @@ function TraitTile({ trait, isSelected, disabled, disabledReason, onSelect }) {
         <p className="ycard__tile-state">
           {known
             ? trait.revealedOnDay
-              ? `ODSŁONIĘTA • DZIEŃ ${trait.revealedOnDay}`
+              ? `ODSŁONIĘTA • DZIEŃ\u00a0${trait.revealedOnDay}`
               : 'ODSŁONIĘTA'
             : disabledReason
               ? disabledReason
@@ -183,7 +187,7 @@ function TraitTile({ trait, isSelected, disabled, disabledReason, onSelect }) {
   )
 }
 
-export default function YourCard({ roomCode, playerId }) {
+export default function YourCard({ roomCode, playerId, onBackToLobby }) {
   const [card, setCard] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -203,6 +207,16 @@ export default function YourCard({ roomCode, playerId }) {
   const [scientistReports, setScientistReports] = useState([])
   const [privateRoleResults, setPrivateRoleResults] = useState([])
   const [reportsVisible, setReportsVisible] = useState(true)
+
+  // Task 40: referencje, żeby handlery SignalR widziały aktualny callback i fazę bez restartu połączenia
+  const backToLobbyRef = useRef(onBackToLobby)
+  const phaseRef = useRef(null)
+  useEffect(() => {
+    backToLobbyRef.current = onBackToLobby
+  }, [onBackToLobby])
+  useEffect(() => {
+    phaseRef.current = card?.phase ?? null
+  }, [card?.phase])
 
   useEffect(() => {
     let cancelled = false
@@ -254,6 +268,11 @@ export default function YourCard({ roomCode, playerId }) {
 
       connection.on('PhaseChanged', (payload) => {
         if (!cancelled && payload) {
+          // Task 40: Host zresetował pokój do Lobby -> telefon wraca do poczekalni
+          if (payload.currentPhase === 'Lobby' && phaseRef.current && phaseRef.current !== 'Lobby') {
+            backToLobbyRef.current?.({ auto: true })
+            return
+          }
           if (payload.currentPhase === 'NightActions' || payload.currentPhase === 'Ended') {
             setSelectedTraitCategory(null)
           }
@@ -349,6 +368,27 @@ export default function YourCard({ roomCode, playerId }) {
               ),
             }
           })
+        }
+      })
+
+      // Task 40: restart pokoju po finale -> powrót do poczekalni
+      ROOM_RESET_EVENTS.forEach((eventName) => {
+        connection.on(eventName, () => {
+          if (!cancelled) backToLobbyRef.current?.({ auto: true })
+        })
+      })
+
+      // Task 40: Host od razu rozdał role na nową partię -> przeładuj kartę gracza
+      connection.on('RolesAssigned', () => {
+        if (!cancelled && phaseRef.current === 'Ended') {
+          setTab('card')
+          setNightVictimByDay({})
+          setNightReadyByDay({})
+          setAllyTargetByDay({})
+          setScientistReports([])
+          setPrivateRoleResults([])
+          setLoading(true)
+          setAttempt((n) => n + 1)
         }
       })
 
@@ -570,8 +610,8 @@ export default function YourCard({ roomCode, playerId }) {
     <main className="ycard">
       <header className="ycard__top">
         <div className="ycard__day">
-          <Icon name={phase.night ? 'moon' : 'sun'} size={18} />
-          {phase.night ? 'NOC' : 'DZIEŃ'} {card.day}
+          <Icon name={phase.night ? 'moon' : card.phase === 'Ended' ? 'clock' : 'sun'} size={18} />
+          {card.phase === 'Ended' ? 'KONIEC' : `${phase.night ? 'NOC' : 'DZIEŃ'} ${card.day}`}
         </div>
         <div className="ycard__timer">
           <span className="ycard__timer-time">{card.timeLeft}</span>
@@ -616,6 +656,10 @@ export default function YourCard({ roomCode, playerId }) {
       </nav>
 
       {tab === 'notes' && <NotesPanel roomCode={roomCode ?? card.roomCode} playerId={playerId} />}
+
+      {tab === 'card' && card.phase === 'Ended' && (
+        <GameOverPanel roomCode={roomCode ?? card.roomCode} onBackToLobby={onBackToLobby} />
+      )}
 
       {tab === 'card' && NIGHT_ACTION_ROLES.includes(card.role) && card.phase === 'NightActions' && (
         <NightPanel
@@ -759,10 +803,12 @@ export default function YourCard({ roomCode, playerId }) {
           ))}
         </ul>
 
-        <p className="ycard__note">
-          <Icon name="eye-off" size={14} />
-          Dotknij ukrytej cechy i potwierdź, aby ujawnić ją na ekranie głównym.
-        </p>
+        {card.phase !== 'Ended' && (
+          <p className="ycard__note">
+            <Icon name="eye-off" size={14} />
+            Dotknij ukrytej cechy i potwierdź, aby ujawnić ją na ekranie głównym.
+          </p>
+        )}
       </section>
 
       </>

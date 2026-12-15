@@ -157,8 +157,8 @@
 }
 
 .notes__tag {
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: 40px; /* Task 40: wygodniejsze trafianie palcem */
+  padding: 0 12px;
   background: var(--bg-muted);
   border: 1px solid var(--border);
   border-radius: 3px;
@@ -210,7 +210,7 @@
   border-radius: 3px;
   color: var(--text);
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: 16px; /* Task 40: >= 16px, żeby iOS nie powiększał ekranu przy pisaniu */
   line-height: 1.4;
 }
 
