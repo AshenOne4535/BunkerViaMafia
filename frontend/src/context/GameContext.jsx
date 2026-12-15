@@ -1,30 +1,13 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import * as signalR from '@microsoft/signalr'
-import {
-  acknowledgeMorningReport,
-  advanceRoomNextDay,
-  advanceRoomNextPhase,
-  assignRoomCards,
-  assignRoomRoles,
-  createHostRoom,
-  endGamePhase,
-  getRoomEvents,
-  getRoomPublicCards,
-  getRoomTimer,
-  pauseRoomTimer,
-  resetRoomTimer,
-  resolveNightPhase,
-  resumeRoomTimer,
-  startNightPhase,
-  startRoomTimer,
-  startVotingPhase,
-  updateRoomSettings,
-} from '../api/hostGame.js'
+import * as serverApi from '../api/hostGame.js'
+import { DEMO_MODE, createDemoConnection, demoApi } from './demoServer.js'
 import {
   MOCK_GAME,
   buildEmptyTraits,
   createPlayer,
+  mapGameResult,
   mapNightResolutionToReport,
   mapServerEvent,
   mapServerPhase,
@@ -32,6 +15,10 @@ import {
 } from './gameData.js'
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://localhost:7110'
+
+// Zaślepka serwera (domyślnie w dev, /?host&live = prawdziwy backend): te same wywołania, inne źródło.
+const IS_DEMO = import.meta.env.DEV && DEMO_MODE
+const api = IS_DEMO ? demoApi : serverApi
 
 const GameContext = createContext(null)
 
@@ -284,6 +271,7 @@ function reducer(state, action) {
         night: nextNight,
         report: nextReport,
         pendingAfterMorningPhase: nextPendingPhase,
+        gameResult: nextServerPhase === 'ended' ? mapGameResult(dto) : null,
         debate: isNewDay
           ? { speakerId: order[0] ?? state.debate.speakerId, spoken: [] }
           : state.debate,
@@ -524,6 +512,10 @@ function reducer(state, action) {
     case 'SET_PHASE':
       return { ...state, phase: action.phase, timer: { ...state.timer, running: false } }
 
+    // Task 39: „Restart gry” – czysty stan startowy (lobby), ale z ustawieniami ostatniej gry.
+    case 'GAME_RESET':
+      return { ...action.initialState, phase: 'lobby', settings: state.settings }
+
     default:
       return state
   }
@@ -535,6 +527,9 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     phase: initialPhase,
   }))
 
+  // Każdy „Restart gry” podbija numer sesji: efekt SignalR zamyka stare połączenie
+  // (cleanup) i zakłada nowy pokój na serwerze.
+  const [session, setSession] = useState(0)
   const roomCodeRef = useRef(state.room?.code)
   const phaseRef = useRef(state.phase)
 
@@ -543,7 +538,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     phaseRef.current = state.phase
   }, [state.room?.code, state.phase])
 
-  // Inicjalizacja pokoju na serwerze i połączenia SignalR (Task 7, 10, 16, 19, 20, 23, 25, 28, 30)
+  // Inicjalizacja pokoju na serwerze i połączenia SignalR (Task 7, 10, 16, 19, 20, 23, 25, 28, 30, 39)
   useEffect(() => {
     let cancelled = false
     let connection = null
@@ -551,16 +546,18 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     async function initHost() {
       try {
         dispatch({ type: 'CONN_STATUS', status: 'connecting' })
-        const data = await createHostRoom(window.location.origin)
+        const data = await api.createHostRoom(window.location.origin)
         if (cancelled) return
 
         dispatch({ type: 'ROOM_CREATED', payload: data })
         const code = data.room.code
 
-        connection = new signalR.HubConnectionBuilder()
-          .withUrl(`${API_URL}/hubs/game`)
-          .withAutomaticReconnect()
-          .build()
+        connection = IS_DEMO
+          ? createDemoConnection()
+          : new signalR.HubConnectionBuilder()
+              .withUrl(`${API_URL}/hubs/game`)
+              .withAutomaticReconnect()
+              .build()
 
         connection.on('PlayerJoined', (newPlayer) => {
           if (!cancelled) {
@@ -653,8 +650,8 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
                 connection.invoke('SyncNightStatus', code, null).catch(() => null),
               ])
               const [timerDto, rawEvents] = await Promise.all([
-                getRoomTimer(code).catch(() => null),
-                getRoomEvents(code, 50).catch(() => null),
+                api.getRoomTimer(code).catch(() => null),
+                api.getRoomEvents(code, 50).catch(() => null),
               ])
               if (timerDto) dispatch({ type: 'TIMER_UPDATED', payload: timerDto })
               if (rawEvents) dispatch({ type: 'EVENTS_LOADED', events: rawEvents.map(mapServerEvent) })
@@ -674,7 +671,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
           dispatch({ type: 'CONN_STATUS', status: 'stable' })
         }
 
-        const initialEvents = await getRoomEvents(code, 30).catch(() => [])
+        const initialEvents = await api.getRoomEvents(code, 30).catch(() => [])
         if (!cancelled && Array.isArray(initialEvents)) {
           dispatch({ type: 'EVENTS_LOADED', events: initialEvents.map(mapServerEvent) })
         }
@@ -692,7 +689,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
         connection.stop()
       }
     }
-  }, [])
+  }, [session])
 
   const startGame = useCallback(async ({ settings, players: passedPlayers } = {}) => {
     const code = roomCodeRef.current
@@ -700,14 +697,14 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
 
     dispatch({ type: 'GAME_START_PENDING' })
     try {
-      const updatedRoom = await updateRoomSettings(code, settings)
-      await assignRoomCards(code)
-      const rolesData = await assignRoomRoles(code)
+      const updatedRoom = await api.updateRoomSettings(code, settings)
+      await api.assignRoomCards(code)
+      const rolesData = await api.assignRoomRoles(code)
 
       const [publicCards, rawEvents, fallbackTimer] = await Promise.all([
-        getRoomPublicCards(code).catch(() => []),
-        getRoomEvents(code, 50).catch(() => []),
-        rolesData?.timer ? Promise.resolve(rolesData.timer) : getRoomTimer(code).catch(() => null),
+        api.getRoomPublicCards(code).catch(() => []),
+        api.getRoomEvents(code, 50).catch(() => []),
+        rolesData?.timer ? Promise.resolve(rolesData.timer) : api.getRoomTimer(code).catch(() => null),
       ])
 
       const sourcePlayers =
@@ -741,10 +738,10 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     if (!code || code === '....') return
     try {
       const dto = state.timer.running
-        ? await pauseRoomTimer(code)
+        ? await api.pauseRoomTimer(code)
         : state.timer.paused
-          ? await resumeRoomTimer(code)
-          : await startRoomTimer(code)
+          ? await api.resumeRoomTimer(code)
+          : await api.startRoomTimer(code)
       dispatch({ type: 'TIMER_UPDATED', payload: dto })
     } catch (err) {
       console.error('Błąd przełączania zegara:', err)
@@ -755,7 +752,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     const code = roomCodeRef.current
     if (!code || code === '....') return
     try {
-      const dto = await resetRoomTimer(code)
+      const dto = await api.resetRoomTimer(code)
       dispatch({ type: 'TIMER_UPDATED', payload: dto })
     } catch (err) {
       console.error('Błąd resetu zegara:', err)
@@ -766,7 +763,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     const code = roomCodeRef.current
     if (!code || code === '....') return
     try {
-      const dto = await advanceRoomNextDay(code)
+      const dto = await api.advanceRoomNextDay(code)
       dispatch({ type: 'DAY_PROGRESS_UPDATED', payload: dto })
       dispatch({ type: 'TIMER_UPDATED', payload: dto })
     } catch (err) {
@@ -778,7 +775,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     const code = roomCodeRef.current
     if (!code || code === '....') return
     try {
-      const result = await advanceRoomNextPhase(code)
+      const result = await api.advanceRoomNextPhase(code)
       dispatch({ type: 'PHASE_CHANGED', payload: result })
     } catch (err) {
       console.error('Błąd przejścia do następnej fazy:', err)
@@ -789,7 +786,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     const code = roomCodeRef.current
     if (!code || code === '....') return
     try {
-      const result = await startNightPhase(code)
+      const result = await api.startNightPhase(code)
       dispatch({ type: 'PHASE_CHANGED', payload: result })
     } catch (err) {
       console.error('Błąd przejścia do fazy nocy:', err)
@@ -800,7 +797,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     const code = roomCodeRef.current
     if (!code || code === '....') return
     try {
-      const result = await resolveNightPhase(code)
+      const result = await api.resolveNightPhase(code)
       dispatch({ type: 'PHASE_CHANGED', payload: result })
     } catch (err) {
       console.error('Błąd zakończenia nocy:', err)
@@ -814,7 +811,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
       return
     }
     try {
-      const ack = await acknowledgeMorningReport(code)
+      const ack = await api.acknowledgeMorningReport(code)
       dispatch({ type: 'MORNING_DISMISSED', payload: ack })
     } catch (err) {
       console.error('Błąd zamknięcia raportu porannego:', err)
@@ -826,7 +823,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     const code = roomCodeRef.current
     if (!code || code === '....') return
     try {
-      const result = await startVotingPhase(code)
+      const result = await api.startVotingPhase(code)
       dispatch({ type: 'PHASE_CHANGED', payload: result })
     } catch (err) {
       console.error('Błąd rozpoczęcia głosowania finałowego:', err)
@@ -837,12 +834,26 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     const code = roomCodeRef.current
     if (!code || code === '....') return
     try {
-      const result = await endGamePhase(code)
+      const result = await api.endGamePhase(code)
       dispatch({ type: 'PHASE_CHANGED', payload: result })
     } catch (err) {
       console.error('Błąd zakończenia gry:', err)
     }
   }, [])
+
+  // Task 39: Restart gry. Backend nie ma jeszcze endpointu „zagraj ponownie” w tym samym pokoju,
+  // dlatego host zatrzymuje zegar starego pokoju (żeby serwer nie przełączał już jego faz)
+  // i zakłada nowy pokój; gracze dołączają ponownie przez nowy kod / QR.
+  const restartGame = useCallback(async () => {
+    const code = roomCodeRef.current
+    const phaseBefore = phaseRef.current
+    roomCodeRef.current = undefined
+    if (code && code !== '....' && phaseBefore !== 'lobby' && phaseBefore !== 'ended') {
+      await api.pauseRoomTimer(code).catch((err) => console.warn('Nie udało się zatrzymać zegara starego pokoju:', err))
+    }
+    dispatch({ type: 'GAME_RESET', initialState })
+    setSession((n) => n + 1)
+  }, [initialState])
 
   const value = useMemo(() => {
     const { players } = state
@@ -868,6 +879,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
       startDay,
       startVoting,
       endGame,
+      restartGame,
     }
   }, [
     state,
@@ -881,6 +893,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     startDay,
     startVoting,
     endGame,
+    restartGame,
   ])
 
   return <GameContext.Provider value={value}>{children}</GameContext.Provider>
