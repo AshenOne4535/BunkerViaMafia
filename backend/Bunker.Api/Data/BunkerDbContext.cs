@@ -16,6 +16,7 @@ public class BunkerDbContext : DbContext
     public DbSet<GameEvent> GameEvents => Set<GameEvent>();
     public DbSet<PlayerNote> PlayerNotes => Set<PlayerNote>();
     public DbSet<NightAction> NightActions => Set<NightAction>();
+    public DbSet<GameHistory> GameHistories => Set<GameHistory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -56,7 +57,7 @@ public class BunkerDbContext : DbContext
             .HasIndex(pt => new { pt.PlayerId, pt.TraitCardId })
             .IsUnique();
 
-        // Task 22: Нотатки та швидкі теги розслідування
+        // Task 22
         modelBuilder.Entity<PlayerNote>()
             .HasOne(n => n.AuthorPlayer)
             .WithMany()
@@ -73,7 +74,7 @@ public class BunkerDbContext : DbContext
             .HasIndex(n => new { n.AuthorPlayerId, n.TargetPlayerId })
             .IsUnique();
 
-        // Task 29: Zapis akcji nocnych w PostgreSQL
+        // Task 29
         modelBuilder.Entity<NightAction>()
             .HasOne(na => na.Room)
             .WithMany()
@@ -95,6 +96,13 @@ public class BunkerDbContext : DbContext
         modelBuilder.Entity<NightAction>()
             .HasIndex(na => new { na.RoomId, na.RoundNumber, na.ActorPlayerId })
             .IsUnique();
+
+        // Task 38
+        modelBuilder.Entity<GameHistory>()
+            .HasIndex(gh => gh.RoomCode);
+
+        modelBuilder.Entity<GameHistory>()
+            .HasIndex(gh => gh.FinishedAt);
 
         // Task 5: Data Seeding — 6 kategorii (30 kart startowych)
         modelBuilder.Entity<TraitCard>().HasData(

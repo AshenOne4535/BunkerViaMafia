@@ -22,6 +22,7 @@ builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<CardAssignmentService>();
 builder.Services.AddScoped<InvestigationService>();
 builder.Services.AddScoped<NightActionService>();
+builder.Services.AddScoped<GameHistoryService>();
 builder.Services.AddHostedService<DiscussionTimerHostedService>();
 
 builder.Services.AddCors(options =>
@@ -50,7 +51,32 @@ builder.Services.AddSignalR()
 
 builder.Services.AddOpenApi();
 
-var app = builder.Build();
+var app = builder.Build()
+
+    // Task 38: Автоматичне застосування міграцій EF Core при запуску (для Docker)
+using (var scope = app.Services.CreateScope())
+{
+    var dbContext = scope.ServiceProvider.GetRequiredService<BunkerDbContext>();
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+
+    for (int attempt = 1; attempt <= 5; attempt++)
+    {
+        try
+        {
+            dbContext.Database.Migrate();
+            logger.LogInformation("Міграції бази даних успішно перевірено та застосовано.");
+            break;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "База даних ще ініціалізується (спроба {Attempt}/5). Повтор через 3 сек...", attempt);
+            if (attempt == 5) throw;
+            Thread.Sleep(3000);
+        }
+    }
+}
+
+
 
 // Dev: automatycznie stosuje migracje (m.in. SeedTraitCards z kartami cech), zeby baza nie byla pusta
 if (app.Environment.IsDevelopment())

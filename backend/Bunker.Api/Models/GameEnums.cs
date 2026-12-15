@@ -65,3 +65,11 @@ public enum NightActionType
     Investigate = 3, // Śledztwo nocne (Naukowiec)
     Block = 4        // Blokada akcji
 }
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum GameWinnerTeam
+{
+    Survivors = 1, // Виживші (Бункер)
+    Mafia = 2,     // Мафія / Саботажники
+    Draw = 3       // Нічия / Ніхто не вижив
+}
