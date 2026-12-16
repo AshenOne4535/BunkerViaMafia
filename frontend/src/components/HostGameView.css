@@ -131,3 +131,12 @@
   .hg-hero { padding-inline: 1em; }
   .hg-days, .hg-body, .hg-bottom { padding-inline: 1em; }
 }
+/* ── Task 39: przejścia faz i restart ── */
+.hg-enter { animation: hg-enter 0.45s ease-out both; }
+.hg-body.hg-enter { animation-delay: 0.08s; }
+@keyframes hg-enter {
+  from { opacity: 0; transform: translateY(0.8em); }
+}
+.hg-restart-btn > span { color: var(--danger); font-size: 1.2em; line-height: 1; }
+.hg-restart-btn:hover { border-color: var(--danger); }
+.hg-cta:disabled { opacity: 0.6; cursor: wait; }

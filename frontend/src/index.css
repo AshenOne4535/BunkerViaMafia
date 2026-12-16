@@ -171,6 +171,14 @@ code {
   color: var(--lime);
 }
 
+.sound-toggle-btn.is-off {
+  color: var(--muted);
+}
+
+.sound-toggle-btn.is-off svg {
+  color: var(--muted);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

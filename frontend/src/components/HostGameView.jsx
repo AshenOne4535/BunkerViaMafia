@@ -1,10 +1,13 @@
+import { useCallback, useState } from 'react'
 import logo from '../assets/bunker-logo.png'
 import { useGame } from '../context/GameContext.jsx'
+import { useSound } from '../audio/SoundContext.jsx'
 import { formatTime } from '../context/gameData.js'
 import MainBoard from './MainBoard.jsx'
 import AllPlayers from './AllPlayers.jsx'
 import NightScreen from './NightScreen.jsx'
 import MorningReport from './MorningReport.jsx'
+import RestartDialog from './RestartDialog.jsx'
 import './HostLobby.css'
 import './HostGameView.css'
 
@@ -17,6 +20,11 @@ const CONNECTION = {
   stable: { label: 'POŁĄCZENIE STABILNE', tone: 'ok' },
   connecting: { label: 'ŁĄCZENIE…', tone: 'wait' },
   lost: { label: 'BRAK POŁĄCZENIA', tone: 'bad' },
+}
+
+const ENDED_COPY = {
+  win: 'Ocaleni przetrwali — zdrajca został po drugiej stronie śluzy.',
+  lose: 'Bunkier upadł — zdrajca jest w środku, a śluza już się nie otworzy.',
 }
 
 const PHASE_COPY = {
@@ -121,7 +129,20 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
     endNight,
     startDay,
     endGame,
+    restartGame,
+    gameResult,
   } = useGame()
+  const { stopAll } = useSound()
+  const [restartOpen, setRestartOpen] = useState(false)
+  const [restarting, setRestarting] = useState(false)
+
+  // Task 39: dźwięki bieżącej sesji milkną od razu; dźwięk restartu zagra useHostSfx po wejściu do lobby.
+  const handleRestart = useCallback(async () => {
+    setRestarting(true)
+    stopAll()
+    await restartGame()
+  }, [stopAll, restartGame])
+  const closeRestart = useCallback(() => setRestartOpen(false), [])
 
   const copy = PHASE_COPY[phase] ?? PHASE_COPY.day
   const conn = CONNECTION[connection] ?? CONNECTION.lost
@@ -176,6 +197,14 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
         </nav>
 
         <div className="host-header__right">
+          <button
+            type="button"
+            className="theme-toggle-btn hg-restart-btn"
+            onClick={() => setRestartOpen(true)}
+            title="Przerwij grę i wróć do lobby"
+          >
+            <span aria-hidden="true">↻</span> Restart gry
+          </button>
           {headerExtra}
           <div className="host-roomtag">
             <span className="host-roomtag__label">KOD POKOJU</span>
@@ -184,7 +213,7 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
         </div>
       </header>
 
-      <section className="hg-hero">
+      <section key={`hero-${phase}`} className="hg-hero hg-enter">
         <div>
           <p className="hg-hero__eyebrow">{eyebrow}</p>
           <h1 className="hg-hero__title">{isDay ? topic : copy.title}</h1>
@@ -194,7 +223,7 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
 
       <DayTabs />
 
-      <main className="hg-body">
+      <main key={`body-${phase}`} className="hg-body hg-enter">
         {isDay ? (
           <>
             <MainBoard />
@@ -208,13 +237,18 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
           <div className="hg-placeholder">
             <p>
               {phase === 'ended'
-                ? 'Protokół B-07 został zakończony — brama bunkra jest zamknięta.'
+                ? ENDED_COPY[gameResult] ?? 'Protokół B-07 został zakończony — brama bunkra jest zamknięta.'
                 : `Ekran fazy „${copy.label}” — tajne akcje i głosowanie na smartfonach.`}
             </p>
             <div className="hg-placeholder__actions">
               {phase === 'vote' && (
                 <button type="button" className="hg-cta" onClick={endGame}>
                   Zakończ głosowanie i zamknij bunkier →
+                </button>
+              )}
+              {phase === 'ended' && (
+                <button type="button" className="hg-cta" onClick={handleRestart} disabled={restarting}>
+                  {restarting ? 'Restartowanie…' : 'Nowa gra / Lobby'} <span aria-hidden="true">↻</span>
                 </button>
               )}
             </div>
@@ -279,6 +313,13 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
           </button>
         </div>
       )}
+
+      <RestartDialog
+        open={restartOpen}
+        busy={restarting}
+        onConfirm={handleRestart}
+        onCancel={closeRestart}
+      />
 
       <footer className="host-footer">
         <span>B-07 / PROTOKÓŁ PRZETRWANIA</span>

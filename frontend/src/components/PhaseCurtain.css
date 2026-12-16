@@ -1,0 +1,43 @@
+/* Task 39: plansza przejścia fazy (TV). Nakładka fixed – zero przesunięć układu pod spodem. */
+.pc {
+  position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  animation: pc-life 1.9s ease-in-out both;
+  --pc-accent: var(--lime);
+}
+.pc--night { --pc-accent: var(--text-h); background: color-mix(in srgb, var(--bg) 94%, transparent); }
+.pc--alert { --pc-accent: var(--danger); }
+.pc--neutral { --pc-accent: var(--muted); }
+
+.pc__band {
+  width: 100%; padding: 2.4em 3em; text-align: center;
+  font-size: clamp(14px, 0.8333vw, 30px);
+  border-block: 1px solid var(--pc-accent);
+  background: var(--bg-card);
+  animation: pc-band 1.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.pc__kicker {
+  margin: 0; font: 500 1.2em var(--font-mono); letter-spacing: 0.2em; text-transform: uppercase;
+  color: var(--pc-accent);
+}
+.pc__title {
+  margin: 0.15em 0 0; font: 600 6em/1 var(--font-head); letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text-h);
+}
+.pc__sub {
+  margin: 0.6em 0 0; font: 400 1.1em var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--muted);
+}
+
+@keyframes pc-life {
+  0% { opacity: 0; }
+  14%, 78% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes pc-band {
+  0% { transform: scaleY(0.2); opacity: 0; }
+  18% { transform: scaleY(1); opacity: 1; }
+  80% { transform: scaleY(1); opacity: 1; }
+  100% { transform: scaleY(0.6); opacity: 0; }
+}
