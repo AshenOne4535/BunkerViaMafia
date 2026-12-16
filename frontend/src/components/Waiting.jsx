@@ -64,7 +64,7 @@ function Icon({ name, size = 18 }) {
 }
 
 // В функции Waiting (строки 56-83):
-export default function Waiting({ roomCode, nick, playerId, onGameStart }) {
+export default function Waiting({ roomCode, nick, playerId, onGameStart, afterGame = false }) {
   const [lobby, setLobby] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -195,14 +195,20 @@ export default function Waiting({ roomCode, nick, playerId, onGameStart }) {
             <span className="wait__radar-dot" aria-hidden="true" />
           </span>
           <div>
-            <h2 className="wait__title">POŁĄCZONO!</h2>
-            <p className="wait__text">Czekamy na pozostałych graczy…</p>
+            <h2 className="wait__title">{afterGame ? 'KONIEC PARTII' : 'POŁĄCZONO!'}</h2>
+            <p className="wait__text">
+              {afterGame
+                ? 'Jesteś z powrotem w poczekalni. Czekamy na nową partię…'
+                : 'Czekamy na pozostałych graczy…'}
+            </p>
           </div>
         </div>
         <hr className="wait__divider" />
         <p className="wait__host">
           <Icon name="hourglass" size={16} />
-          Gospodarz wkrótce wystartuje grę.
+          {afterGame
+            ? 'Gdy Gospodarz uruchomi nową partię, dostaniesz nową kartę.'
+            : 'Gospodarz wkrótce wystartuje grę.'}
         </p>
       </section>
 

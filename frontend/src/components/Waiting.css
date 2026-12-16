@@ -345,7 +345,7 @@
   position: sticky;
   bottom: 0;
   margin: auto -16px 0;
-  padding: 12px 16px 20px;
+  padding: 12px 16px max(20px, env(safe-area-inset-bottom));
   background: var(--bg);
   border-top: 1px solid var(--border);
 }
@@ -372,4 +372,13 @@
 /* odstęp nad paskiem, gdy lista jest krótka */
 .wait__players {
   margin-bottom: 24px;
+}
+
+/* --- Task 40: RWD na bardzo wąskich telefonach (np. 320–359 px) --- */
+
+@media (max-width: 359px) {
+  .wait__start {
+    font-size: 13px;
+    letter-spacing: 0.02em;
+  }
 }

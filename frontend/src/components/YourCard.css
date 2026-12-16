@@ -315,7 +315,8 @@
   font-weight: 600;
   line-height: 1.15;
   color: var(--text-h);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* Task 40: dzielimy słowa z łącznikiem zamiast w losowym miejscu */
+  hyphens: auto;
 }
 
 .ycard__tile-state {
@@ -359,7 +360,7 @@
   bottom: 0;
   z-index: 5;
   margin: 18px -16px -28px;
-  padding: 12px 16px 20px;
+  padding: 12px 16px max(20px, env(safe-area-inset-bottom));
   background: var(--bg-card);
   border-top: 1px solid var(--lime);
   display: flex;
@@ -627,4 +628,35 @@
   font-size: 13px;
   line-height: 1.4;
   color: var(--text);
+}
+
+/* --- Task 40: RWD na bardzo wąskich telefonach (np. 320–359 px) --- */
+
+@media (max-width: 359px) {
+  .ycard {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .ycard__grid {
+    gap: 8px;
+  }
+
+  .ycard__phase {
+    margin-left: -12px;
+    margin-right: -12px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .ycard__tile-value {
+    font-size: 16px;
+  }
+
+  .ycard__reveal-bar {
+    margin-left: -12px;
+    margin-right: -12px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
 }
