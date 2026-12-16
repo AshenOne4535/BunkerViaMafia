@@ -12,17 +12,20 @@ public class GameHub : Hub
     private readonly IDiscussionTimerService _timerService;
     private readonly IGamePhaseService _phaseService;
     private readonly INightSabotageService _nightSabotageService;
+    private readonly IRoomService _roomService;
 
     public GameHub(
         BunkerDbContext db,
         IDiscussionTimerService timerService,
         IGamePhaseService phaseService,
-        INightSabotageService nightSabotageService)
+        INightSabotageService nightSabotageService,
+        IRoomService roomService)
     {
         _db = db;
         _timerService = timerService;
         _phaseService = phaseService;
         _nightSabotageService = nightSabotageService;
+        _roomService = roomService;
     }
 
     public async Task JoinRoomGroup(string roomCode)
@@ -134,6 +137,19 @@ public class GameHub : Hub
             timer = currentTimer,
             morningReport = report
         });
+    }
+
+    // Task 37: Synchronizacja ustawień Hosta oraz kolejności odkryć przez SignalR
+    public async Task SyncRoomSettings(string roomCode)
+    {
+        var settings = await _roomService.GetRoomSettingsAsync(roomCode);
+        await Clients.Caller.SendAsync("RoomSettingsUpdated", settings);
+    }
+
+    public async Task SyncTurnOrder(string roomCode)
+    {
+        var turnOrder = await _roomService.GetTurnOrderAsync(roomCode);
+        await Clients.Caller.SendAsync("TurnOrderUpdated", turnOrder);
     }
 
     public async Task LeaveRoomGroup(string roomCode)

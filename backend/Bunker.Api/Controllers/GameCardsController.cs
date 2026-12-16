@@ -14,17 +14,20 @@ public class GameCardsController : ControllerBase
     private readonly CardAssignmentService _cardAssignmentService;
     private readonly BunkerDbContext _context;
     private readonly IGameEventService _eventService;
+    private readonly RoomTurnOrderTracker _turnOrderTracker;
     private readonly IHubContext<GameHub> _hubContext;
 
     public GameCardsController(
         CardAssignmentService cardAssignmentService,
         BunkerDbContext context,
         IGameEventService eventService,
+        RoomTurnOrderTracker turnOrderTracker,
         IHubContext<GameHub> hubContext)
     {
         _cardAssignmentService = cardAssignmentService;
         _context = context;
         _eventService = eventService;
+        _turnOrderTracker = turnOrderTracker;
         _hubContext = hubContext;
     }
 
@@ -66,6 +69,9 @@ public class GameCardsController : ControllerBase
                 isRevealed = revealedCard.IsRevealed,
                 revealedOnDay = revealedCard.RevealedOnDay
             };
+
+            // Task 37: Oznaczamy gracza jako mającego ujawnioną cechę w bieżącym dniu
+            _turnOrderTracker.MarkCardRevealed(code, revealedCard.PlayerId);
 
             // Powiadomienie na żywo dla ekranu Hosta/TV oraz pozostałych graczy
             await _hubContext.Clients.Group(code).SendAsync("CardRevealed", new

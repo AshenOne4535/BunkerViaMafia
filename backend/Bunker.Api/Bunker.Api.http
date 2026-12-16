@@ -273,3 +273,61 @@ Accept: application/json
 ### Pobierz prywatne wyniki ról nocnych dla konkretnego gracza (Naukowiec / Lekarz / Zdrajca)
 GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/my-results/{{playerId}}
 Accept: application/json
+
+### =========================================================================
+### TASK 37: Pełna obsługa ustawień Hosta oraz mechanika rewanżu („Zagraj ponownie” / reset pokoju)
+### =========================================================================
+
+### Pobierz aktualne ustawienia Hosta dla pokoju
+GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/settings
+Accept: application/json
+
+### Przywróć domyślne ustawienia Hosta w lobby („Przywróć domyślne”)
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/settings/reset
+Accept: application/json
+
+### Przełącz dźwięk na żywo (działa w każdej fazie gry)
+PATCH {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/settings/sound
+Content-Type: application/json
+
+{
+  "isSoundEnabled": false
+}
+
+### Pobierz kolejność odkryć / mówców na bieżący dzień (Losowa / Ręczna)
+GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/turn-order
+Accept: application/json
+
+### Przejdź do następnego mówcy w kolejności
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/turn-order/next
+Accept: application/json
+
+### Wybierz mówcę ręcznie
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/turn-order/select
+Content-Type: application/json
+
+{
+  "playerId": "{{playerId}}"
+}
+
+### Reset pokoju do Lobby z zachowaniem kodu, załogi i ustawień Hosta
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/reset
+Content-Type: application/json
+
+{
+  "keepPlayers": true,
+  "removeOfflinePlayers": false,
+  "resetSettings": false,
+  "clearEvents": true,
+  "clearNotes": true
+}
+
+### Rewanż („Zagraj ponownie”) — reset pokoju + natychmiastowe rozdanie nowych kart/ról i start Dnia 1
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/rematch
+Content-Type: application/json
+
+{
+  "autoStart": true,
+  "removeOfflinePlayers": false,
+  "resetSettings": false
+}

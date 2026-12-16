@@ -74,6 +74,7 @@ public class GamePhaseService : IGamePhaseService
 
     private readonly BunkerDbContext _db;
     private readonly RoomTimerTracker _tracker;
+    private readonly RoomTurnOrderTracker _turnOrderTracker;
     private readonly IGameEventService _eventService;
     private readonly INightSabotageService _nightSabotageService;
     private readonly IHubContext<GameHub> _hubContext;
@@ -81,12 +82,14 @@ public class GamePhaseService : IGamePhaseService
     public GamePhaseService(
         BunkerDbContext db,
         RoomTimerTracker tracker,
+        RoomTurnOrderTracker turnOrderTracker,
         IGameEventService eventService,
         INightSabotageService nightSabotageService,
         IHubContext<GameHub> hubContext)
     {
         _db = db;
         _tracker = tracker;
+        _turnOrderTracker = turnOrderTracker;
         _eventService = eventService;
         _nightSabotageService = nightSabotageService;
         _hubContext = hubContext;
@@ -338,6 +341,22 @@ public class GamePhaseService : IGamePhaseService
         );
 
         await BroadcastPhaseChangeAsync(room.Code, result);
+
+        if (decision.ToPhase == GamePhase.DayDiscussion)
+        {
+            var orderedIds = RoomSettingsEngine.BuildRevealOrder(room.Players.ToList(), room.IsRandomRevealOrder);
+            var entry = _turnOrderTracker.InitializeDayOrder(
+                room.Code,
+                decision.ToDay,
+                orderedIds,
+                room.IsRandomRevealOrder);
+            var turnOrderDto = RoomTurnOrderTracker.BuildDto(
+                room.Code,
+                _turnOrderTracker.GetMatchNumber(room.Code),
+                room,
+                entry);
+            await _hubContext.Clients.Group(room.Code).SendAsync("TurnOrderUpdated", turnOrderDto);
+        }
 
         if (decision.ToPhase == GamePhase.NightActions)
         {
