@@ -7,11 +7,11 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Контекст БД PostgreSQL
+// 1. Kontekst bazy danych PostgreSQL
 builder.Services.AddDbContext<BunkerDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-// 2. Сервисы
+// 2. Serwisy aplikacji
 builder.Services.AddSingleton<RoomTimerTracker>();
 builder.Services.AddSingleton<NightSabotageTracker>();
 builder.Services.AddScoped<IGameEventService, GameEventService>();
@@ -29,7 +29,7 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowReact", policy =>
     {
-        policy.WithOrigins("http://localhost:5173")
+        policy.SetIsOriginAllowed(_ => true)
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
@@ -51,45 +51,45 @@ builder.Services.AddSignalR()
 
 builder.Services.AddOpenApi();
 
-var app = builder.Build()
+var app = builder.Build();
 
-    // Task 38: Автоматичне застосування міграцій EF Core при запуску (для Docker)
+// Task 38: Automatyczne zastosowanie migracji EF Core przy starcie (wspiera Docker i środowisko lokalne)
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<BunkerDbContext>();
     var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    var inContainer = string.Equals(
+        Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"),
+        "true",
+        StringComparison.OrdinalIgnoreCase);
+    var maxAttempts = inContainer ? 5 : 1;
 
-    for (int attempt = 1; attempt <= 5; attempt++)
+    for (var attempt = 1; attempt <= maxAttempts; attempt++)
     {
         try
         {
             dbContext.Database.Migrate();
-            logger.LogInformation("Міграції бази даних успішно перевірено та застосовано.");
+            logger.LogInformation("Migracje bazy danych PostgreSQL zostały pomyślnie zastosowane.");
             break;
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "База даних ще ініціалізується (спроба {Attempt}/5). Повтор через 3 сек...", attempt);
-            if (attempt == 5) throw;
-            Thread.Sleep(3000);
+            if (attempt < maxAttempts)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Baza danych PostgreSQL jeszcze się uruchamia (próba {Attempt}/{MaxAttempts}). Ponowienie za 3 s...",
+                    attempt,
+                    maxAttempts);
+                Thread.Sleep(3000);
+            }
+            else
+            {
+                logger.LogError(ex, "Nie udało się zastosować migracji bazy danych przy starcie.");
+                if (inContainer)
+                    throw;
+            }
         }
-    }
-}
-
-
-
-// Dev: automatycznie stosuje migracje (m.in. SeedTraitCards z kartami cech), zeby baza nie byla pusta
-if (app.Environment.IsDevelopment())
-{
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<BunkerDbContext>();
-    try
-    {
-        db.Database.Migrate();
-    }
-    catch (Exception ex)
-    {
-        app.Logger.LogError(ex, "Nie udalo sie zastosowac migracji bazy danych.");
     }
 }
 

@@ -174,7 +174,12 @@ public class DiscussionTimerService : IDiscussionTimerService
             return BuildStateDto(room, now, existingTracked?.TotalSeconds);
         }
 
-        if (room.CurrentPhase == GamePhase.Lobby || room.CurrentPhase == GamePhase.NightActions)
+        if (room.CurrentPhase == GamePhase.Lobby)
+        {
+            _nightSabotageService.ResetRoomNightState(room.Code);
+            room.CurrentPhase = GamePhase.DayDiscussion;
+        }
+        else if (room.CurrentPhase == GamePhase.NightActions)
         {
             room.CurrentPhase = GamePhase.DayDiscussion;
         }

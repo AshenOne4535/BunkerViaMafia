@@ -15,8 +15,8 @@ public class GameHistoryController : ControllerBase
         _historyService = historyService;
     }
 
+    // Task 38: Zapis historii zakończonej rozgrywki w PostgreSQL
     // POST: api/history/rooms/{roomCode}/finish
-    // Зберігає підсумки завершеної гри в PostgreSQL
     [HttpPost("rooms/{roomCode}/finish")]
     public async Task<IActionResult> FinishAndSaveGame(string roomCode, [FromBody] FinishGameRequest request)
     {
@@ -30,7 +30,7 @@ public class GameHistoryController : ControllerBase
 
             return Ok(new
             {
-                message = "Історію завершеної гри успішно збережено.",
+                message = "Historia zakończonej rozgrywki została zapisana.",
                 history = new
                 {
                     record.Id,
@@ -45,12 +45,11 @@ public class GameHistoryController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new { error = ex.Message });
+            return BadRequest(new { message = ex.Message, error = ex.Message });
         }
     }
 
     // GET: api/history
-    // Отримати історію всіх завершених ігор
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
@@ -71,13 +70,12 @@ public class GameHistoryController : ControllerBase
     }
 
     // GET: api/history/{id}
-    // Деталі конкретної гри разом зі знімком карток гравців
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetById(int id)
     {
         var item = await _historyService.GetHistoryByIdAsync(id);
         if (item == null)
-            return NotFound(new { error = "Запис про гру не знайдено." });
+            return NotFound(new { message = "Nie znaleziono zapisu rozgrywki.", error = "Nie znaleziono zapisu rozgrywki." });
 
         return Ok(new
         {
@@ -94,7 +92,7 @@ public class GameHistoryController : ControllerBase
 }
 
 public record FinishGameRequest(
-    GameWinnerTeam WinnerTeam,
-    int RoundsPlayed,
-    string? SummaryNote
+    GameWinnerTeam WinnerTeam = GameWinnerTeam.Draw,
+    int RoundsPlayed = 1,
+    string? SummaryNote = null
 );

@@ -15,7 +15,7 @@ public class GameHistoryService
     }
 
     /// <summary>
-    /// Фіксує завершену гру в таблиці GameHistories зі знімком гравців та їхніх карток.
+    /// Task 38: Zapisuje zakończoną rozgrywkę w tabeli GameHistories wraz z migawką graczy i ich kart cech.
     /// </summary>
     public async Task<GameHistory> SaveFinishedGameAsync(
         string roomCode,
@@ -23,6 +23,9 @@ public class GameHistoryService
         int roundsPlayed,
         string? summaryNote = null)
     {
+        if (string.IsNullOrWhiteSpace(roomCode))
+            throw new InvalidOperationException("Kod pokoju jest wymagany.");
+
         var code = roomCode.ToUpper().Trim();
 
         var room = await _context.Rooms
@@ -32,16 +35,20 @@ public class GameHistoryService
             .FirstOrDefaultAsync(r => r.Code == code);
 
         if (room == null)
-            throw new InvalidOperationException($"Кімнату з кодом '{code}' не знайдено.");
+            throw new InvalidOperationException($"Pokój o kodzie '{code}' nie został znaleziony.");
 
         var playersSnapshot = room.Players.Select(p => new
         {
             PlayerId = p.Id,
+            p.Nickname,
+            Role = p.Role.ToString(),
+            p.SurvivedInBunker,
             Cards = p.PlayerTraitCards.Select(pt => new
             {
                 Category = pt.TraitCard?.Category.ToString(),
                 Value = pt.TraitCard?.Value,
-                pt.IsRevealed
+                pt.IsRevealed,
+                pt.RevealedOnDay
             })
         }).ToList();
 
@@ -49,7 +56,7 @@ public class GameHistoryService
         {
             RoomCode = code,
             WinnerTeam = winnerTeam,
-            RoundsPlayed = roundsPlayed < 1 ? 1 : roundsPlayed,
+            RoundsPlayed = roundsPlayed < 1 ? Math.Max(1, room.CurrentDay) : roundsPlayed,
             TotalPlayers = room.Players.Count,
             PlayersSummaryJson = JsonSerializer.Serialize(playersSnapshot),
             SummaryNote = string.IsNullOrWhiteSpace(summaryNote) ? null : summaryNote.Trim(),
@@ -62,9 +69,6 @@ public class GameHistoryService
         return historyRecord;
     }
 
-    /// <summary>
-    /// Повертає список усіх завершених ігор (від найновіших).
-    /// </summary>
     public async Task<List<GameHistory>> GetAllHistoryAsync()
     {
         return await _context.GameHistories
@@ -73,9 +77,6 @@ public class GameHistoryService
             .ToListAsync();
     }
 
-    /// <summary>
-    /// Повертає детальну інформацію про конкретну завершену гру за її ID.
-    /// </summary>
     public async Task<GameHistory?> GetHistoryByIdAsync(int id)
     {
         return await _context.GameHistories

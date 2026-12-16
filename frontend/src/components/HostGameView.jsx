@@ -3,6 +3,8 @@ import { useGame } from '../context/GameContext.jsx'
 import { formatTime } from '../context/gameData.js'
 import MainBoard from './MainBoard.jsx'
 import AllPlayers from './AllPlayers.jsx'
+import NightScreen from './NightScreen.jsx'
+import MorningReport from './MorningReport.jsx'
 import './HostLobby.css'
 import './HostGameView.css'
 
@@ -20,6 +22,7 @@ const CONNECTION = {
 const PHASE_COPY = {
   day: { eyebrow: 'Faza dnia: dyskusja', label: 'Dyskusja' },
   night: { eyebrow: 'Faza nocy', title: 'Tajne akcje na telefonach', label: 'Noc' },
+  morning: { eyebrow: 'Świt', title: 'Raport poranny', label: 'Raport poranny' },
   vote: { eyebrow: 'Rada końcowa', title: 'Głosowanie: kto wchodzi do bunkra', label: 'Głosowanie' },
   ended: { eyebrow: 'Koniec protokołu', title: 'Bunkier został zamknięty', label: 'Koniec gry' },
 }
@@ -110,10 +113,13 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
     topic,
     timer,
     settings,
+    night,
+    report,
     startNight,
     startVoting,
     advanceNextDay,
-    advanceNextPhase,
+    endNight,
+    startDay,
     endGame,
   } = useGame()
 
@@ -121,12 +127,31 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
   const conn = CONNECTION[connection] ?? CONNECTION.lost
   const isDay = phase === 'day'
   const isNight = phase === 'night'
+  const isMorning = phase === 'morning'
   const showTimer = phase === 'day' || phase === 'night' || phase === 'vote'
   const lastDay = day >= totalDays
   const debateState = timer.remaining === 0 ? 'zakończona' : timer.running ? 'trwa' : 'wstrzymana'
+  const nightNo = night?.number ?? report?.night ?? day
+  const morningNextDay = report?.nextDay ?? day
+  const morningIsFinal = report?.nextPhase === 'vote' || report?.nextPhase === 'FinalVoting'
+  const dayLength = formatTime((settings.dayMinutes ?? 5) * 60)
+
+  const eyebrow = isDay
+    ? `Dzień ${day} — ${copy.eyebrow}`
+    : isNight
+      ? `Noc ${nightNo} — ${copy.eyebrow}`
+      : isMorning
+        ? `${copy.eyebrow} — noc ${nightNo} dobiegła końca`
+        : copy.eyebrow
+
+  const footerTag = isNight
+    ? `NOC ${nightNo} / TAJNE AKCJE`
+    : isMorning
+      ? `NOC ${nightNo} / RAPORT PORANNY`
+      : `DZIEŃ ${day} / ${copy.label.toUpperCase()}`
 
   return (
-    <div className="host host-game">
+    <div className={`host host-game host-game--${phase}`}>
       <header className="host-header">
         <div className="host-brand">
           <img className="host-brand__logo" src={logo} alt="" />
@@ -161,13 +186,7 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
 
       <section className="hg-hero">
         <div>
-          <p className="hg-hero__eyebrow">
-            {isDay
-              ? `Dzień ${day} — ${copy.eyebrow}`
-              : isNight
-                ? `Noc ${day} — ${copy.eyebrow}`
-                : copy.eyebrow}
-          </p>
+          <p className="hg-hero__eyebrow">{eyebrow}</p>
           <h1 className="hg-hero__title">{isDay ? topic : copy.title}</h1>
         </div>
         {showTimer && <TimerCard />}
@@ -181,6 +200,10 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
             <MainBoard />
             <AllPlayers />
           </>
+        ) : isNight ? (
+          <NightScreen />
+        ) : isMorning ? (
+          <MorningReport />
         ) : (
           <div className="hg-placeholder">
             <p>
@@ -189,13 +212,6 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
                 : `Ekran fazy „${copy.label}” — tajne akcje i głosowanie na smartfonach.`}
             </p>
             <div className="hg-placeholder__actions">
-              {phase === 'night' && (
-                <button type="button" className="hg-cta" onClick={advanceNextPhase}>
-                  {lastDay
-                    ? 'Rozpocznij głosowanie finałowe →'
-                    : `Zakończ noc i rozpocznij Dzień ${day + 1} →`}
-                </button>
-              )}
               {phase === 'vote' && (
                 <button type="button" className="hg-cta" onClick={endGame}>
                   Zakończ głosowanie i zamknij bunkier →
@@ -229,10 +245,45 @@ export default function HostGameView({ navItems = DEFAULT_NAV, headerExtra, conn
         </div>
       )}
 
+      {isNight && (
+        <div className="hg-bottom">
+          <div>
+            <p className="hg-bottom__title">
+              Noc {nightNo} • {timer.remaining === 0 ? 'czas minął' : 'tajne akcje trwają'}
+            </p>
+            <p className="hg-bottom__hint">
+              Następna faza: raport poranny • noc kończy się po czasie lub gdy wszystkie telefony są gotowe
+            </p>
+          </div>
+          <button type="button" className="hg-ghost hg-ghost--lg" onClick={() => endNight()}>
+            Zakończ noc teraz <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      )}
+
+      {isMorning && (
+        <div className="hg-bottom">
+          <div>
+            <p className="hg-bottom__title">Raport poranny • noc {nightNo}</p>
+            <p className="hg-bottom__hint">
+              {morningIsFinal
+                ? 'Następna faza: rada końcowa • głosowanie finałowe'
+                : `Następna faza: dzień ${morningNextDay} • dyskusja • ${dayLength}`}
+            </p>
+          </div>
+          <button type="button" className="hg-cta" onClick={startDay}>
+            {morningIsFinal
+              ? 'Rozpocznij głosowanie finałowe'
+              : `Rozpocznij dzień ${morningNextDay}`}{' '}
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      )}
+
       <footer className="host-footer">
         <span>B-07 / PROTOKÓŁ PRZETRWANIA</span>
         <span className="host-footer__tags">
-          DZIEŃ {day} / {copy.label.toUpperCase()} • TELEFONY = TAJNE KONTROLERY
+          {footerTag} • TELEFONY = TAJNE KONTROLERY
         </span>
         <span className={`host-footer__conn host-footer__conn--${conn.tone}`}>
           <span className="dot" aria-hidden="true" />

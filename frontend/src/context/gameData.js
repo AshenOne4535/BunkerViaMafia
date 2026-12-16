@@ -76,6 +76,57 @@ export function mapServerPhase(serverPhase) {
   }
 }
 
+export const SABOTAGE = { HIT: 'hit', BLOCKED: 'blocked', NONE: 'none' }
+
+// Skład ról nocnych wg RoomService.BuildRolePool na backendzie:
+// 3 graczy: 1 Zdrajca, 1 Lekarz, 1 Ocalały; 4-7 graczy: 1 Zdrajca, 1 Lekarz, 1 Naukowiec; 8+: 2 Zdrajców.
+export function nightRoster(playerCount) {
+  return {
+    infected: playerCount >= 8 ? 2 : 1,
+    doctor: playerCount >= 3,
+    scientist: playerCount >= 4,
+  }
+}
+
+export function mapNightResolutionToReport(resolution, playerCount, nextPhase = 'day', fallbackDay = 1) {
+  if (!resolution) return null
+
+  const roster = nightRoster(playerCount)
+  let sabotage = SABOTAGE.NONE
+  if (resolution.sabotage === SABOTAGE.HIT || resolution.sabotage === SABOTAGE.BLOCKED || resolution.sabotage === SABOTAGE.NONE) {
+    sabotage = resolution.sabotage
+  } else if (resolution.outcome === 'PlayerSilenced' || resolution.silencedPlayerId) {
+    sabotage = SABOTAGE.HIT
+  } else if (resolution.outcome === 'BlockedByDoctor' || resolution.wasBlockedByDoctor) {
+    sabotage = SABOTAGE.BLOCKED
+  }
+
+  const nightNumber = resolution.night ?? resolution.nightDay ?? Math.max(1, fallbackDay - 1)
+  const nextDay = resolution.nextDay ?? resolution.effectiveOnDay ?? fallbackDay
+
+  return {
+    night: nightNumber,
+    nextDay,
+    nextPhase: resolution.nextPhase ?? nextPhase,
+    sabotage,
+    victimId: sabotage === SABOTAGE.HIT ? (resolution.victimId ?? resolution.silencedPlayerId ?? null) : null,
+    victimNickname:
+      sabotage === SABOTAGE.HIT
+        ? (resolution.victimNickname ?? resolution.silencedPlayerNickname ?? null)
+        : null,
+    doctorPresent: resolution.doctorPresent ?? roster.doctor,
+    doctorActed: Boolean(resolution.doctorActed),
+    scientistPresent: resolution.scientistPresent ?? roster.scientist,
+    scientistUsed:
+      resolution.scientistUsed !== undefined
+        ? resolution.scientistUsed
+        : roster.scientist
+          ? Boolean(resolution.scientistActed)
+          : null,
+    summaryMessage: resolution.summaryMessage ?? '',
+  }
+}
+
 export function initials(nick = '') {
   const safe = String(nick ?? '').trim()
   const words = safe.split(/\s+/).filter(Boolean)
@@ -153,6 +204,9 @@ export const MOCK_GAME = {
   players: [],
   debate: { speakerId: null, spoken: [] },
   timer: { total: 300, remaining: 300, running: false, paused: false },
+  night: null,
+  report: null,
+  pendingAfterMorningPhase: 'day',
   events: [],
   connStatus: 'connecting',
   startError: '',
