@@ -62,6 +62,48 @@ namespace Bunker.Api.Migrations
                     b.ToTable("GameEvents");
                 });
 
+            modelBuilder.Entity("Bunker.Api.Models.GameHistory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PlayersSummaryJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("RoomCode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<int>("RoundsPlayed")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SummaryNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("TotalPlayers")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("WinnerTeam")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FinishedAt");
+
+                    b.HasIndex("RoomCode");
+
+                    b.ToTable("GameHistories");
+                });
+
             modelBuilder.Entity("Bunker.Api.Models.NightAction", b =>
                 {
                     b.Property<int>("Id")

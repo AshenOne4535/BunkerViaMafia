@@ -7,11 +7,11 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Контекст БД PostgreSQL
+// 1. Kontekst bazy danych PostgreSQL
 builder.Services.AddDbContext<BunkerDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-// 2. Сервисы
+// 2. Serwisy aplikacji
 builder.Services.AddSingleton<RoomTimerTracker>();
 builder.Services.AddSingleton<NightSabotageTracker>();
 builder.Services.AddScoped<IGameEventService, GameEventService>();
@@ -22,13 +22,14 @@ builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<CardAssignmentService>();
 builder.Services.AddScoped<InvestigationService>();
 builder.Services.AddScoped<NightActionService>();
+builder.Services.AddScoped<GameHistoryService>();
 builder.Services.AddHostedService<DiscussionTimerHostedService>();
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowReact", policy =>
     {
-        policy.WithOrigins("http://localhost:5173")
+        policy.SetIsOriginAllowed(_ => true)
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
@@ -52,18 +53,43 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
-// Dev: automatycznie stosuje migracje (m.in. SeedTraitCards z kartami cech), zeby baza nie byla pusta
-if (app.Environment.IsDevelopment())
+// Task 38: Automatyczne zastosowanie migracji EF Core przy starcie (wspiera Docker i środowisko lokalne)
+using (var scope = app.Services.CreateScope())
 {
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<BunkerDbContext>();
-    try
+    var dbContext = scope.ServiceProvider.GetRequiredService<BunkerDbContext>();
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    var inContainer = string.Equals(
+        Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"),
+        "true",
+        StringComparison.OrdinalIgnoreCase);
+    var maxAttempts = inContainer ? 5 : 1;
+
+    for (var attempt = 1; attempt <= maxAttempts; attempt++)
     {
-        db.Database.Migrate();
-    }
-    catch (Exception ex)
-    {
-        app.Logger.LogError(ex, "Nie udalo sie zastosowac migracji bazy danych.");
+        try
+        {
+            dbContext.Database.Migrate();
+            logger.LogInformation("Migracje bazy danych PostgreSQL zostały pomyślnie zastosowane.");
+            break;
+        }
+        catch (Exception ex)
+        {
+            if (attempt < maxAttempts)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Baza danych PostgreSQL jeszcze się uruchamia (próba {Attempt}/{MaxAttempts}). Ponowienie za 3 s...",
+                    attempt,
+                    maxAttempts);
+                Thread.Sleep(3000);
+            }
+            else
+            {
+                logger.LogError(ex, "Nie udało się zastosować migracji bazy danych przy starcie.");
+                if (inContainer)
+                    throw;
+            }
+        }
     }
 }
 
