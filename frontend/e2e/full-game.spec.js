@@ -95,8 +95,9 @@ test('pełna partia: lobby → dzień → noc → głosowanie → koniec → pow
   await test.step('Dzień 1: notatki z szybkim tagiem zapisują się', async () => {
     const phone = phones[1]
     await phone.getByRole('tab', { name: 'NOTATKI' }).click()
+    await phone.locator('.notes__tag').first().click()
     await phone.locator('textarea').first().fill('Podejrzanie milczy przy pytaniu o zawód.')
-    await expect(phone.locator('.notes__status').first()).toContainText('ZAPISANO')
+    await expect(phone.locator('.notes__saved').first()).toContainText('ZAPISANO')
     await phone.getByRole('tab', { name: 'KARTA' }).click()
   })
 
