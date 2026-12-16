@@ -76,6 +76,7 @@ public class GamePhaseService : IGamePhaseService
     private readonly RoomTimerTracker _tracker;
     private readonly IGameEventService _eventService;
     private readonly INightSabotageService _nightSabotageService;
+    private readonly GameHistoryService _historyService;
     private readonly IHubContext<GameHub> _hubContext;
 
     public GamePhaseService(
@@ -83,12 +84,14 @@ public class GamePhaseService : IGamePhaseService
         RoomTimerTracker tracker,
         IGameEventService eventService,
         INightSabotageService nightSabotageService,
+        GameHistoryService historyService,
         IHubContext<GameHub> hubContext)
     {
         _db = db;
         _tracker = tracker;
         _eventService = eventService;
         _nightSabotageService = nightSabotageService;
+        _historyService = historyService;
         _hubContext = hubContext;
     }
 
@@ -342,6 +345,23 @@ public class GamePhaseService : IGamePhaseService
         if (decision.ToPhase == GamePhase.NightActions)
         {
             await _nightSabotageService.BroadcastNightStartedAsync(room);
+        }
+        else if (decision.ToPhase == GamePhase.Ended)
+        {
+            try
+            {
+                var traitorInside = room.Players.Any(p => p.SurvivedInBunker && p.Role == SecretRole.Traitor);
+                var winner = traitorInside ? GameWinnerTeam.Mafia : GameWinnerTeam.Survivors;
+                await _historyService.SaveFinishedGameAsync(
+                    room.Code,
+                    winner,
+                    decision.ToDay,
+                    $"Zakończono protokół B-07 po {decision.ToDay} dniach.");
+            }
+            catch
+            {
+                // Błąd zapisu historii nie powinien blokować zakończenia rozgrywki
+            }
         }
 
         return result;

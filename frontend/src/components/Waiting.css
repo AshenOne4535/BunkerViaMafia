@@ -382,3 +382,62 @@
     letter-spacing: 0.02em;
   }
 }
+
+/* --- Task 36: Baner połączenia SignalR i przycisk opuszczenia pokoju --- */
+
+.wait__conn {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--accent-border);
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--lime);
+}
+
+.wait__conn--lost {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.wait__conn-btn {
+  flex: none;
+  min-height: 30px;
+  padding: 0 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--danger);
+  border-radius: 2px;
+  color: var(--text-h);
+  font-family: var(--font-head);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+
+.wait__leave {
+  width: 100%;
+  min-height: 40px;
+  margin-top: 8px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--muted);
+  font-family: var(--font-head);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+
+.wait__leave:hover {
+  border-color: var(--danger-border);
+  color: var(--danger);
+}

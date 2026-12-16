@@ -273,3 +273,38 @@ Accept: application/json
 ### Pobierz prywatne wyniki ról nocnych dla konkretnego gracza (Naukowiec / Lekarz / Zdrajca)
 GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/night/my-results/{{playerId}}
 Accept: application/json
+
+
+### =========================================================================
+### TASK 36: Obsługa rozłączeń i przywracanie sesji gracza po odświeżeniu strony
+### =========================================================================
+
+### Przywróć pełną sesję gracza po odświeżeniu strony (localStorage -> REST + SignalR)
+GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/sessions/player/{{playerId}}
+Accept: application/json
+
+### Przywróć pełną sesję ekranu Hosta (TV) po odświeżeniu przeglądarki
+GET {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/sessions/host?frontendUrl=http://localhost:5173
+Accept: application/json
+
+### Opuść pokój / rozłącz zapisaną sesję gracza
+POST {{Bunker.Api_HostAddress}}/api/rooms/{{roomCode}}/sessions/player/{{playerId}}/leave
+Accept: application/json
+
+### =========================================================================
+### TASK 38: Historia zakończonych rozgrywek w PostgreSQL
+### =========================================================================
+
+### Pobierz listę zakończonych rozgrywek
+GET {{Bunker.Api_HostAddress}}/api/history
+Accept: application/json
+
+### Ręczny zapis zakończonej rozgrywki w historii
+POST {{Bunker.Api_HostAddress}}/api/history/rooms/{{roomCode}}/finish
+Content-Type: application/json
+
+{
+  "winnerTeam": "Survivors",
+  "roundsPlayed": 3,
+  "summaryNote": "Testowy zapis historii partii"
+}

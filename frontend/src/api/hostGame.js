@@ -187,3 +187,17 @@ export async function getRoomNightStatus(roomCode) {
   const res = await fetch(`${API_URL}/api/rooms/${code}/night/status`)
   return parseJsonOrThrow(res, 'Nie udało się pobrać statusu nocy.')
 }
+
+// Task 36: Przywrócenie sesji ekranu Hosta (TV) po odświeżeniu przeglądarki
+export async function getHostSessionSnapshot(roomCode, frontendUrl = window.location.origin) {
+  const code = encodeURIComponent(String(roomCode).trim().toUpperCase())
+  const res = await fetch(
+    `${API_URL}/api/rooms/${code}/sessions/host?frontendUrl=${encodeURIComponent(frontendUrl)}`
+  )
+  if (res.status === 404) {
+    const err = new Error('Pokój Hosta nie został znaleziony.')
+    err.notFound = true
+    throw err
+  }
+  return parseJsonOrThrow(res, 'Nie udało się przywrócić sesji Hosta.')
+}

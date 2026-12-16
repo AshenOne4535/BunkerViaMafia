@@ -12,17 +12,20 @@ public class GameHub : Hub
     private readonly IDiscussionTimerService _timerService;
     private readonly IGamePhaseService _phaseService;
     private readonly INightSabotageService _nightSabotageService;
+    private readonly IPlayerSessionService _sessionService;
 
     public GameHub(
         BunkerDbContext db,
         IDiscussionTimerService timerService,
         IGamePhaseService phaseService,
-        INightSabotageService nightSabotageService)
+        INightSabotageService nightSabotageService,
+        IPlayerSessionService sessionService)
     {
         _db = db;
         _timerService = timerService;
         _phaseService = phaseService;
         _nightSabotageService = nightSabotageService;
+        _sessionService = sessionService;
     }
 
     public async Task JoinRoomGroup(string roomCode)
@@ -31,6 +34,7 @@ public class GameHub : Hub
         await Groups.AddToGroupAsync(Context.ConnectionId, code);
     }
 
+    // Task 36: Rejestracja / ponowne podłączenie sesji smartfona gracza po odświeżeniu lub Reconnect SignalR
     public async Task RegisterPlayerConnection(string roomCode, Guid playerId)
     {
         var code = roomCode.ToUpper().Trim();
@@ -38,21 +42,100 @@ public class GameHub : Hub
 
         var player = await _db.Players
             .Include(p => p.Room)
-            .FirstOrDefaultAsync(p => p.Id == playerId);
+            .FirstOrDefaultAsync(p => p.Id == playerId && p.Room != null && p.Room.Code == code);
 
-        if (player != null)
+        if (player == null)
+            return;
+
+        var wasOffline = !player.IsOnline;
+        player.ConnectionId = Context.ConnectionId;
+        player.IsOnline = true;
+        await _db.SaveChangesAsync();
+
+        var now = DateTime.UtcNow;
+        var connectionPayload = new
         {
-            player.ConnectionId = Context.ConnectionId;
-            player.IsOnline = true;
+            roomCode = code,
+            playerId = player.Id,
+            nickname = player.Nickname,
+            isOnline = true,
+            reconnected = wasOffline,
+            timestampUtc = now
+        };
+
+        await Clients.Group(code).SendAsync("PlayerConnectionChanged", connectionPayload);
+        if (wasOffline)
+        {
+            await Clients.Group(code).SendAsync("PlayerReconnected", connectionPayload);
+        }
+
+        // Natychmiastowa resynchronizacja zegara, wyciszenia i wyników ról na telefonie po połączeniu
+        if (player.Room != null && player.Room.CurrentPhase != GamePhase.Lobby)
+        {
+            var timerState = await _timerService.GetTimerStateAsync(code);
+            await Clients.Caller.SendAsync("TimerUpdated", timerState);
+
+            var silenced = await _nightSabotageService.GetSilencedPlayersAsync(code);
+            await Clients.Caller.SendAsync("SilencedPlayersUpdated", new
+            {
+                roomCode = code,
+                silencedPlayers = silenced
+            });
+
+            var nightStatus = await _nightSabotageService.GetNightStatusAsync(code, playerId);
+            await Clients.Caller.SendAsync("NightStatusSynced", nightStatus);
+        }
+    }
+
+    // Task 36: Pełna synchronizacja sesji gracza na żądanie przez SignalR
+    public async Task SyncPlayerSession(string roomCode, Guid playerId)
+    {
+        var snapshot = await _sessionService.RestorePlayerSessionAsync(roomCode, playerId);
+        if (snapshot != null)
+        {
+            await Clients.Caller.SendAsync("PlayerSessionSynced", snapshot);
+        }
+    }
+
+    // Task 36: Automatyczne wykrycie utraty połączenia WebSocket / zamknięcia karty na smartfonie
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        var disconnectedPlayers = await _db.Players
+            .Include(p => p.Room)
+            .Where(p => p.ConnectionId == Context.ConnectionId)
+            .ToListAsync();
+
+        if (disconnectedPlayers.Count > 0)
+        {
+            var now = DateTime.UtcNow;
+            foreach (var player in disconnectedPlayers)
+            {
+                player.ConnectionId = null;
+                player.IsOnline = false;
+            }
+
             await _db.SaveChangesAsync();
 
-            // Task 30: Natychmiastowa synchronizacja stanu nocy i prywatnych wyników ról po połączeniu telefonu
-            if (player.Room != null && player.Room.CurrentPhase != GamePhase.Lobby)
+            foreach (var player in disconnectedPlayers)
             {
-                var nightStatus = await _nightSabotageService.GetNightStatusAsync(code, playerId);
-                await Clients.Caller.SendAsync("NightStatusSynced", nightStatus);
+                if (player.Room == null) continue;
+                var code = player.Room.Code;
+                var payload = new
+                {
+                    roomCode = code,
+                    playerId = player.Id,
+                    nickname = player.Nickname,
+                    isOnline = false,
+                    reconnected = false,
+                    timestampUtc = now
+                };
+
+                await Clients.Group(code).SendAsync("PlayerConnectionChanged", payload);
+                await Clients.Group(code).SendAsync("PlayerDisconnected", payload);
             }
         }
+
+        await base.OnDisconnectedAsync(exception);
     }
 
     public async Task SyncTimer(string roomCode)
@@ -84,7 +167,6 @@ public class GameHub : Hub
         await Clients.Caller.SendAsync("NightStatusSynced", status);
     }
 
-    // Task 30: Pobranie aktualnego „Raportu Porannego” przez SignalR (np. po odświeżeniu ekranu TV)
     public async Task SyncMorningReport(string roomCode)
     {
         var report = await _nightSabotageService.GetMorningReportAsync(roomCode);
@@ -94,7 +176,6 @@ public class GameHub : Hub
         }
     }
 
-    // Task 30: Potwierdzenie gotowości telefonu Ocalałego w nocy przez SignalR
     public async Task ConfirmNightReady(string roomCode, Guid playerId)
     {
         var result = await _nightSabotageService.ConfirmNightReadyAsync(roomCode, playerId);
@@ -114,7 +195,6 @@ public class GameHub : Hub
         }
     }
 
-    // Task 30: Zamknięcie „Raportu Porannego” na TV i uruchomienie zegara Dnia przez SignalR
     public async Task AcknowledgeMorningReport(string roomCode)
     {
         var code = roomCode.ToUpper().Trim();

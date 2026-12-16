@@ -2,6 +2,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import * as signalR from '@microsoft/signalr'
 import * as serverApi from '../api/hostGame.js'
+import {
+  clearStoredHostRoomCode,
+  loadStoredHostRoomCode,
+  saveStoredHostRoomCode,
+} from '../api/playerSession.js'
 import { DEMO_MODE, createDemoConnection, demoApi } from './demoServer.js'
 import {
   MOCK_GAME,
@@ -98,12 +103,135 @@ function reducer(state, action) {
     case 'LOBBY_PLAYER_JOINED': {
       const newPlayer = action.player
       if (!newPlayer) return state
-      if (state.lobbyPlayers.some((p) => String(p.id).toLowerCase() === String(newPlayer.id).toLowerCase())) {
-        return state
+      const newIdLower = String(newPlayer.id).toLowerCase()
+      if (state.lobbyPlayers.some((p) => String(p.id).toLowerCase() === newIdLower)) {
+        return {
+          ...state,
+          lobbyPlayers: state.lobbyPlayers.map((p) =>
+            String(p.id).toLowerCase() === newIdLower ? { ...p, isOnline: true } : p
+          ),
+          players: state.players.map((p) =>
+            String(p.id).toLowerCase() === newIdLower ? { ...p, isOnline: true } : p
+          ),
+        }
       }
       return {
         ...state,
         lobbyPlayers: [...state.lobbyPlayers, newPlayer],
+      }
+    }
+
+    // Task 36: Aktualizacja statusu połączenia graczy (online / rozłączony) oraz opuszczenia poczekalni
+    case 'PLAYER_CONNECTION_CHANGED': {
+      const { playerId, isOnline } = action.payload || {}
+      if (!playerId) return state
+      const idLower = String(playerId).toLowerCase()
+      return {
+        ...state,
+        lobbyPlayers: state.lobbyPlayers.map((p) =>
+          String(p.id).toLowerCase() === idLower ? { ...p, isOnline: Boolean(isOnline) } : p
+        ),
+        players: state.players.map((p) =>
+          String(p.id).toLowerCase() === idLower ? { ...p, isOnline: Boolean(isOnline) } : p
+        ),
+      }
+    }
+
+    case 'LOBBY_PLAYER_LEFT': {
+      const { playerId } = action.payload || {}
+      if (!playerId) return state
+      const idLower = String(playerId).toLowerCase()
+      return {
+        ...state,
+        lobbyPlayers: state.lobbyPlayers.filter((p) => String(p.id).toLowerCase() !== idLower),
+      }
+    }
+
+    // Task 36: Pełne przywrócenie sesji Hosta (TV) po odświeżeniu przeglądarki F5
+    case 'HOST_SESSION_RESTORED': {
+      const snap = action.payload
+      if (!snap?.room) return state
+
+      const room = snap.room
+      const serverPhase = mapServerPhase(snap.currentPhase ?? room.currentPhase)
+      const timerDto = snap.timer
+      const silencedSet = new Set(
+        (snap.silencedPlayers || []).map((s) => String(s.playerId).toLowerCase())
+      )
+
+      const basePlayers = (room.players || []).map((p) => ({
+        ...createPlayer(p),
+        muted: silencedSet.has(String(p.id).toLowerCase()),
+      }))
+      const hydratedPlayers = mergeServerCardsIntoPlayers(basePlayers, snap.publicCards || [])
+
+      const hasActiveMorning =
+        Boolean(snap.morningReport?.awaitingHostAck) &&
+        (serverPhase === 'day' || serverPhase === 'vote')
+
+      const uiPhase = hasActiveMorning ? 'morning' : serverPhase
+      const ns = snap.nightStatus
+
+      return {
+        ...state,
+        phase: uiPhase,
+        pendingAfterMorningPhase: hasActiveMorning ? serverPhase : 'day',
+        room: {
+          id: room.id,
+          code: room.code,
+          qrCodeBase64: snap.qrCodeBase64,
+          joinUrl: snap.joinUrl,
+        },
+        day: snap.currentDay ?? room.currentDay ?? 1,
+        totalDays: snap.maxDays ?? room.maxDays ?? state.totalDays,
+        daysProgress: timerDto?.days ?? state.daysProgress,
+        dayProgressPercent: timerDto?.dayProgressPercent ?? state.dayProgressPercent,
+        settings: {
+          ...state.settings,
+          dayMinutes: room.dayDurationMinutes ?? state.settings.dayMinutes,
+          nightSeconds: room.nightDurationSeconds ?? state.settings.nightSeconds,
+          voteSeconds: room.votingDurationSeconds ?? state.settings.voteSeconds,
+          days: room.maxDays ?? state.settings.days,
+          maxPlayers: room.maxPlayers ?? state.settings.maxPlayers,
+          revealOrder: room.isRandomRevealOrder ? 'random' : 'order',
+        },
+        bunker: {
+          ...state.bunker,
+          seats: room.bunkerCapacity ?? state.bunker.seats,
+        },
+        lobbyPlayers: room.players || [],
+        players: serverPhase === 'lobby' ? [] : hydratedPlayers,
+        debate: {
+          speakerId: hydratedPlayers[0]?.id ?? null,
+          spoken: [],
+        },
+        night:
+          serverPhase === 'night'
+            ? {
+                number: snap.currentDay ?? 1,
+                ready: ns?.readyPhonesCount ?? ns?.submittedActionsCount ?? 0,
+                total: ns?.totalPlayersCount || hydratedPlayers.length,
+                submittedActionsCount: ns?.submittedActionsCount ?? 0,
+                expectedActionsCount: ns?.expectedActionsCount ?? 0,
+              }
+            : null,
+        report: snap.morningReport
+          ? mapNightResolutionToReport(
+              snap.morningReport,
+              hydratedPlayers.length,
+              serverPhase,
+              snap.morningReport.nextDay ?? snap.currentDay ?? 1
+            )
+          : null,
+        timer: timerDto
+          ? {
+              total: timerDto.totalSeconds,
+              remaining: timerDto.remainingSeconds,
+              running: Boolean(timerDto.isRunning),
+              paused: Boolean(timerDto.isPaused),
+            }
+          : state.timer,
+        events: Array.isArray(snap.events) ? snap.events.map(mapServerEvent) : state.events,
       }
     }
 
@@ -546,11 +674,37 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     async function initHost() {
       try {
         dispatch({ type: 'CONN_STATUS', status: 'connecting' })
-        const data = await api.createHostRoom(window.location.origin)
-        if (cancelled) return
 
-        dispatch({ type: 'ROOM_CREATED', payload: data })
-        const code = data.room.code
+        let code = null
+        let restored = false
+        const storedHostCode = !IS_DEMO ? loadStoredHostRoomCode() : null
+
+        if (storedHostCode && typeof serverApi.getHostSessionSnapshot === 'function') {
+          try {
+            const snap = await serverApi.getHostSessionSnapshot(
+              storedHostCode,
+              window.location.origin
+            )
+            if (cancelled) return
+            dispatch({ type: 'HOST_SESSION_RESTORED', payload: snap })
+            code = snap.room.code
+            restored = true
+          } catch (restoreErr) {
+            if (restoreErr?.notFound) {
+              clearStoredHostRoomCode()
+            }
+          }
+        }
+
+        if (!restored) {
+          const data = await api.createHostRoom(window.location.origin)
+          if (cancelled) return
+          dispatch({ type: 'ROOM_CREATED', payload: data })
+          code = data.room.code
+          if (!IS_DEMO) {
+            saveStoredHostRoomCode(code)
+          }
+        }
 
         connection = IS_DEMO
           ? createDemoConnection()
@@ -562,6 +716,19 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
         connection.on('PlayerJoined', (newPlayer) => {
           if (!cancelled) {
             dispatch({ type: 'LOBBY_PLAYER_JOINED', player: newPlayer })
+          }
+        })
+
+        // Task 36: Śledzenie rozłączeń i powrotów graczy na żywo przez SignalR
+        connection.on('PlayerConnectionChanged', (connPayload) => {
+          if (!cancelled && connPayload) {
+            dispatch({ type: 'PLAYER_CONNECTION_CHANGED', payload: connPayload })
+          }
+        })
+
+        connection.on('PlayerLeft', (leftPayload) => {
+          if (!cancelled && leftPayload) {
+            dispatch({ type: 'LOBBY_PLAYER_LEFT', payload: leftPayload })
           }
         })
 
@@ -671,9 +838,11 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
           dispatch({ type: 'CONN_STATUS', status: 'stable' })
         }
 
-        const initialEvents = await api.getRoomEvents(code, 30).catch(() => [])
-        if (!cancelled && Array.isArray(initialEvents)) {
-          dispatch({ type: 'EVENTS_LOADED', events: initialEvents.map(mapServerEvent) })
+        if (!restored) {
+          const initialEvents = await api.getRoomEvents(code, 30).catch(() => [])
+          if (!cancelled && Array.isArray(initialEvents)) {
+            dispatch({ type: 'EVENTS_LOADED', events: initialEvents.map(mapServerEvent) })
+          }
         }
       } catch (err) {
         console.error('Błąd inicjalizacji Hosta:', err)
@@ -848,6 +1017,7 @@ export function GameProvider({ children, initialPhase = 'lobby', initialState = 
     const code = roomCodeRef.current
     const phaseBefore = phaseRef.current
     roomCodeRef.current = undefined
+    clearStoredHostRoomCode()
     if (code && code !== '....' && phaseBefore !== 'lobby' && phaseBefore !== 'ended') {
       await api.pauseRoomTimer(code).catch((err) => console.warn('Nie udało się zatrzymać zegara starego pokoju:', err))
     }

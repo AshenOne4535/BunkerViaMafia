@@ -124,6 +124,15 @@ test('pełna partia: lobby → dzień → noc → głosowanie → koniec → pow
     }
   })
 
+  await test.step('Task 36: odświeżenie strony telefonu przywraca sesję z localStorage i SignalR', async () => {
+    const phone = phones[0]
+    const roleBefore = (await phone.locator('.ycard__role-name').textContent()).trim()
+    await phone.reload()
+    await expect(phone.locator('.ycard__day')).toContainText('DZIEŃ 2')
+    await expect(phone.locator('.ycard__role-name')).toHaveText(roleBefore)
+    await expect(phone.locator('.ycard__tile--known')).toHaveCount(1)
+  })
+
   await test.step('Dzień 2 (ostatni): głosowanie finałowe i koniec gry', async () => {
     await host.getByRole('button', { name: /Rozpocznij głosowanie/ }).click()
     for (const phone of phones) {

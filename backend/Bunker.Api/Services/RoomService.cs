@@ -77,10 +77,16 @@ public class RoomService : IRoomService
             broadcast: false
         );
 
-        var joinUrl = $"{frontendBaseUrl.TrimEnd('/')}/join?code={code}";
-        var qrCodeBase64 = GenerateQrCodeBase64(joinUrl);
+        var ( joinUrl, qrCodeBase64 ) = BuildJoinQrForRoom(frontendBaseUrl, code);
 
         return new CreateRoomResult(room, qrCodeBase64, joinUrl);
+    }
+
+    public static (string JoinUrl, string QrCodeBase64) BuildJoinQrForRoom(string frontendBaseUrl, string roomCode)
+    {
+        var baseUrl = string.IsNullOrWhiteSpace(frontendBaseUrl) ? "http://localhost:5173" : frontendBaseUrl.TrimEnd('/');
+        var joinUrl = $"{baseUrl}/join?code={roomCode.ToUpperInvariant()}";
+        return (joinUrl, GenerateQrCodeBase64(joinUrl));
     }
 
     public async Task<Room?> GetRoomAsync(string roomCode)
@@ -137,14 +143,36 @@ public class RoomService : IRoomService
         if (room == null)
             throw new Exception("Pokój o podanym kodzie nie istnieje.");
 
+        var existingByNick = room.Players.FirstOrDefault(p =>
+            p.Nickname.Equals(cleanNick, StringComparison.OrdinalIgnoreCase));
+
+        // Task 36: Awaryjne odzyskanie sesji po nicku, gdy telefon gracza utracił localStorage i jest aktualnie rozłączony
+        if (existingByNick != null)
+        {
+            if (!existingByNick.IsOnline)
+            {
+                existingByNick.IsOnline = true;
+                await _db.SaveChangesAsync();
+
+                await _eventService.AddEventForRoomAsync(
+                    room,
+                    GameEventType.System,
+                    $"Gracz {existingByNick.Nickname} odzyskał połączenie z pokojem.",
+                    existingByNick.Id,
+                    existingByNick.Nickname
+                );
+
+                return existingByNick;
+            }
+
+            throw new Exception("Gracz o takim nicku już znajduje się w pokoju.");
+        }
+
         if (room.CurrentPhase != GamePhase.Lobby)
             throw new Exception("Gra w tym pokoju już się rozpoczęła.");
 
         if (room.Players.Count >= room.MaxPlayers)
             throw new Exception("Pokój jest pełny.");
-
-        if (room.Players.Any(p => p.Nickname.Equals(cleanNick, StringComparison.OrdinalIgnoreCase)))
-            throw new Exception("Gracz o takim nicku już znajduje się w pokoju.");
 
         var player = new Player
         {
@@ -282,7 +310,7 @@ public class RoomService : IRoomService
         }
     }
 
-    private static (string NamePl, string DescriptionPl) GetRoleMetadata(SecretRole role) => role switch
+    public static (string NamePl, string DescriptionPl) GetRoleMetadata(SecretRole role) => role switch
     {
         SecretRole.Survivor => (
             "Ocalały",

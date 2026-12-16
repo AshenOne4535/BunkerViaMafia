@@ -1,10 +1,10 @@
-
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as signalR from '@microsoft/signalr'
 import { getLobby } from '../api/lobby'
 import './Waiting.css'
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://localhost:7110'
+const RECONNECT_DELAYS = [0, 1000, 2000, 5000, 10000, 15000]
 
 // "Doktor Kot" -> "DK", "Szczur" -> "SZ"
 function getInitials(nick) {
@@ -63,43 +63,77 @@ function Icon({ name, size = 18 }) {
   )
 }
 
-// В функции Waiting (строки 56-83):
-export default function Waiting({ roomCode, nick, playerId, onGameStart, afterGame = false }) {
+export default function Waiting({
+  roomCode,
+  nick,
+  playerId,
+  onGameStart,
+  onLeaveRoom,
+  afterGame = false,
+}) {
   const [lobby, setLobby] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [connState, setConnState] = useState('connected') // connected | reconnecting | disconnected
   const [attempt, setAttempt] = useState(0)
+
+  const onGameStartRef = useRef(onGameStart)
+  const afterGameRef = useRef(afterGame)
+  useEffect(() => {
+    onGameStartRef.current = onGameStart
+    afterGameRef.current = afterGame
+  }, [onGameStart, afterGame])
 
   useEffect(() => {
     let cancelled = false
     let connection = null
 
-    getLobby({ roomCode, nick })
-      .then((data) => {
-        if (cancelled) return
-        setLobby(data)
-        setError('')
-      })
-      .catch(() => {
-        if (cancelled) return
-        setError('Nie udało się pobrać listy graczy.')
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
+    const loadLobbyState = () =>
+      getLobby({ roomCode, nick })
+        .then((data) => {
+          if (cancelled) return
+          // Task 36: Jeśli gra w międzyczasie wystartowała podczas rozłączenia telefonu, od razu przechodzimy do karty
+          if (
+            !afterGameRef.current &&
+            data.currentPhase &&
+            data.currentPhase !== 'Lobby' &&
+            data.currentPhase !== 'Ended'
+          ) {
+            onGameStartRef.current?.()
+            return
+          }
+          setLobby(data)
+          setError('')
+        })
+        .catch(() => {
+          if (cancelled) return
+          setError('Nie udało się pobrać listy graczy.')
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false)
+        })
+
+    loadLobbyState()
 
     if (roomCode) {
       connection = new signalR.HubConnectionBuilder()
         .withUrl(`${API_URL}/hubs/game`)
-        .withAutomaticReconnect()
+        .withAutomaticReconnect(RECONNECT_DELAYS)
         .build()
 
-      // 1. Когда заходит новый игрок — добавляем его в список на телефоне
       connection.on('PlayerJoined', (newPlayer) => {
-        if (cancelled) return
+        if (cancelled || !newPlayer) return
         setLobby((prev) => {
           if (!prev) return prev
-          if (prev.players.some((p) => p.id === newPlayer.id)) return prev
+          const idLower = String(newPlayer.id).toLowerCase()
+          if (prev.players.some((p) => String(p.id).toLowerCase() === idLower)) {
+            return {
+              ...prev,
+              players: prev.players.map((p) =>
+                String(p.id).toLowerCase() === idLower ? { ...p, isOnline: true } : p
+              ),
+            }
+          }
           return {
             ...prev,
             players: [
@@ -107,7 +141,8 @@ export default function Waiting({ roomCode, nick, playerId, onGameStart, afterGa
               {
                 id: newPlayer.id,
                 nickname: newPlayer.nickname,
-                isReady: newPlayer.isReady,
+                isReady: newPlayer.isReady ?? true,
+                isOnline: newPlayer.isOnline ?? true,
                 isMe: newPlayer.nickname.toLowerCase() === nick.trim().toLowerCase(),
               },
             ],
@@ -115,33 +150,129 @@ export default function Waiting({ roomCode, nick, playerId, onGameStart, afterGa
         })
       })
 
-      // 2. Когда Хост нажал START GRY — переключаем телефон на экран YourCard!
+      // Task 36: Aktualizacja statusu online / rozłączenia graczy w poczekalni
+      connection.on('PlayerConnectionChanged', (payload) => {
+        if (cancelled || !payload?.playerId) return
+        const targetLower = String(payload.playerId).toLowerCase()
+        setLobby((prev) => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            players: prev.players.map((p) =>
+              String(p.id).toLowerCase() === targetLower
+                ? { ...p, isOnline: Boolean(payload.isOnline) }
+                : p
+            ),
+          }
+        })
+      })
+
+      connection.on('PlayerLeft', (payload) => {
+        if (cancelled || !payload?.playerId) return
+        const targetLower = String(payload.playerId).toLowerCase()
+        setLobby((prev) => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            players: prev.players.filter((p) => String(p.id).toLowerCase() !== targetLower),
+          }
+        })
+      })
+
       connection.on('RolesAssigned', () => {
         if (!cancelled) {
-          onGameStart?.()
+          onGameStartRef.current?.()
         }
       })
+
+      connection.on('PhaseChanged', (payload) => {
+        if (
+          !cancelled &&
+          payload?.currentPhase &&
+          payload.currentPhase !== 'Lobby' &&
+          payload.currentPhase !== 'Ended'
+        ) {
+          onGameStartRef.current?.()
+        }
+      })
+
+      connection.onreconnecting(() => {
+        if (!cancelled) setConnState('reconnecting')
+      })
+
+      connection.onreconnected(() => {
+        if (cancelled) return
+        setConnState('connected')
+        const registerPromise = playerId
+          ? connection.invoke('RegisterPlayerConnection', roomCode, playerId)
+          : connection.invoke('JoinRoomGroup', roomCode)
+        registerPromise.catch(() => null)
+        loadLobbyState()
+      })
+
+      connection.onclose(() => {
+        if (!cancelled) setConnState('disconnected')
+      })
+
+      const registerOnServer = () => {
+        if (playerId) {
+          return connection.invoke('RegisterPlayerConnection', roomCode, playerId)
+        }
+        return connection.invoke('JoinRoomGroup', roomCode)
+      }
 
       connection
         .start()
         .then(() => {
-          if (playerId) {
-            return connection.invoke('RegisterPlayerConnection', roomCode, playerId)
-          }
-          return connection.invoke('JoinRoomGroup', roomCode)
+          if (!cancelled) setConnState('connected')
+          return registerOnServer()
         })
-        .catch((err) => console.error('SignalR waiting error:', err))
+        .catch((err) => {
+          console.error('SignalR waiting error:', err)
+          if (!cancelled) setConnState('disconnected')
+        })
+
+      const handleWakeOrOnline = () => {
+        if (cancelled || !connection) return
+        if (connection.state === signalR.HubConnectionState.Disconnected) {
+          setConnState('reconnecting')
+          connection
+            .start()
+            .then(() => {
+              if (!cancelled) setConnState('connected')
+              return registerOnServer()
+            })
+            .then(() => loadLobbyState())
+            .catch(() => {
+              if (!cancelled) setConnState('disconnected')
+            })
+        }
+      }
+
+      const handleVisibility = () => {
+        if (document.visibilityState === 'visible') handleWakeOrOnline()
+      }
+
+      window.addEventListener('online', handleWakeOrOnline)
+      document.addEventListener('visibilitychange', handleVisibility)
+
+      return () => {
+        cancelled = true
+        window.removeEventListener('online', handleWakeOrOnline)
+        document.removeEventListener('visibilitychange', handleVisibility)
+        if (connection) connection.stop()
+      }
     }
 
     return () => {
       cancelled = true
-      if (connection) connection.stop()
     }
-  }, [roomCode, nick, playerId, onGameStart, attempt])
+  }, [roomCode, nick, playerId, attempt])
 
   const retry = () => {
     setLoading(true)
     setError('')
+    setConnState('reconnecting')
     setAttempt((n) => n + 1)
   }
 
@@ -164,6 +295,11 @@ export default function Waiting({ roomCode, nick, playerId, onGameStart, afterGa
         <button type="button" className="wait__retry" onClick={retry}>
           SPRÓBUJ PONOWNIE
         </button>
+        {onLeaveRoom && (
+          <button type="button" className="wait__leave" onClick={onLeaveRoom}>
+            OPUŚĆ POKÓJ
+          </button>
+        )}
       </main>
     )
   }
@@ -187,6 +323,25 @@ export default function Waiting({ roomCode, nick, playerId, onGameStart, afterGa
           </span>
         </div>
       </header>
+
+      {connState !== 'connected' && (
+        <div
+          className={`wait__conn${connState === 'disconnected' ? ' wait__conn--lost' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span>
+            {connState === 'reconnecting'
+              ? 'UTRATA POŁĄCZENIA — PONOWNE ŁĄCZENIE…'
+              : 'BRAK POŁĄCZENIA Z SERWEREM'}
+          </span>
+          {connState === 'disconnected' && (
+            <button type="button" className="wait__conn-btn" onClick={retry}>
+              POŁĄCZ
+            </button>
+          )}
+        </div>
+      )}
 
       <section className="wait__panel" aria-live="polite">
         <div className="wait__panel-head">
@@ -233,22 +388,26 @@ export default function Waiting({ roomCode, nick, playerId, onGameStart, afterGa
         </div>
 
         <ul className="wait__list">
-          {players.map((p, i) => (
-            <li key={p.id} className={`wait__row${p.isMe ? ' wait__row--me' : ''}`}>
-              <span className="wait__avatar">{getInitials(p.nickname)}</span>
-              <span className="wait__who">
-                <span className="wait__name">
-                  {p.nickname}
-                  {p.isMe && <span className="wait__badge">TY</span>}
+          {players.map((p, i) => {
+            const isOnline = p.isOnline !== false
+            const isActiveReady = isOnline && p.isReady !== false
+            return (
+              <li key={p.id} className={`wait__row${p.isMe ? ' wait__row--me' : ''}`}>
+                <span className="wait__avatar">{getInitials(p.nickname)}</span>
+                <span className="wait__who">
+                  <span className="wait__name">
+                    {p.nickname}
+                    {p.isMe && <span className="wait__badge">TY</span>}
+                  </span>
+                  <span className="wait__num">GRACZ {pad(i + 1)}</span>
                 </span>
-                <span className="wait__num">GRACZ {pad(i + 1)}</span>
-              </span>
-              <span className={`wait__state${p.isReady ? '' : ' wait__state--idle'}`}>
-                <span className="wait__state-dot" aria-hidden="true" />
-                {p.isReady ? 'GOTOWY' : 'ŁĄCZY SIĘ'}
-              </span>
-            </li>
-          ))}
+                <span className={`wait__state${isActiveReady ? '' : ' wait__state--idle'}`}>
+                  <span className="wait__state-dot" aria-hidden="true" />
+                  {!isOnline ? 'ROZŁĄCZONY' : p.isReady ? 'GOTOWY' : 'ŁĄCZY SIĘ'}
+                </span>
+              </li>
+            )
+          })}
           {Array.from({ length: emptySlots }, (_, i) => (
             <li key={`empty-${i}`} className="wait__row wait__row--empty">
               Oczekiwanie na gracza…
@@ -262,6 +421,11 @@ export default function Waiting({ roomCode, nick, playerId, onGameStart, afterGa
           <Icon name="lock" size={16} />
           CZEKAJ NA START OD GOSPODARZA
         </button>
+        {onLeaveRoom && (
+          <button type="button" className="wait__leave" onClick={onLeaveRoom}>
+            OPUŚĆ POKÓJ / ZMIEŃ GRACZA
+          </button>
+        )}
       </div>
     </main>
   )

@@ -6,6 +6,7 @@ import './CrewGrid.css'
 // żeby z TV nie dało się wyczytać, kto wykonuje nocną akcję.
 function statusOf(player, mode, victimId) {
   if (player.status === 'wygnany') return { tone: 'exiled', label: 'Wygnany' }
+  if (player.isOnline === false) return { tone: 'offline', label: 'Rozłączony' }
   if (mode === 'night') return { tone: 'sleep', label: 'Śpi' }
   const isVictim =
     victimId != null

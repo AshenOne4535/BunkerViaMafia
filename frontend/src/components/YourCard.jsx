@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getMyCard, revealMyTraitCard } from '../api/myCard'
+import { fetchPlayerSession, mapSessionSnapshotToCard } from '../api/playerSession'
 import './YourCard.css'
 import * as signalR from '@microsoft/signalr'
 import NotesPanel from './NotesPanel'
@@ -8,6 +9,7 @@ import NightWaiting from './NightWaiting'
 import GameOverPanel from './GameOverPanel'
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://localhost:7110'
+const RECONNECT_DELAYS = [0, 1000, 2000, 5000, 10000, 15000]
 
 // Role z backendu (SecretRole) -> tekst na banerze.
 const ROLES = {
@@ -187,10 +189,17 @@ function TraitTile({ trait, isSelected, disabled, disabledReason, onSelect }) {
   )
 }
 
-export default function YourCard({ roomCode, playerId, onBackToLobby }) {
-  const [card, setCard] = useState(null)
-  const [loading, setLoading] = useState(true)
+export default function YourCard({
+  roomCode,
+  playerId,
+  initialSession = null,
+  onBackToLobby,
+  onLeaveRoom,
+}) {
+  const [card, setCard] = useState(() => mapSessionSnapshotToCard(initialSession))
+  const [loading, setLoading] = useState(() => !initialSession)
   const [error, setError] = useState('')
+  const [connState, setConnState] = useState('connected') // connected | reconnecting | disconnected
   const [attempt, setAttempt] = useState(0)
 
   // Task 16: stan wyboru i odsłaniania karty cechy ze smartfona
@@ -200,20 +209,38 @@ export default function YourCard({ roomCode, playerId, onBackToLobby }) {
 
   // Task 21: zakladki Karta / Notatki
   const [tab, setTab] = useState('card')
-  // Task 24, 27 & 30: stan akcji nocnych, gotowości telefonu i prywatnych wyników ról przez SignalR
-  const [nightVictimByDay, setNightVictimByDay] = useState({})
-  const [nightReadyByDay, setNightReadyByDay] = useState({})
+  // Task 24, 27, 30 & 36: stan akcji nocnych, gotowości telefonu i prywatnych wyników ról przez SignalR
+  const [nightVictimByDay, setNightVictimByDay] = useState(() => {
+    const ns = initialSession?.nightStatus
+    if (ns?.mySubmittedAction?.targetPlayerId && ns?.currentDay) {
+      return { [ns.currentDay]: ns.mySubmittedAction.targetPlayerId }
+    }
+    return {}
+  })
+  const [nightReadyByDay, setNightReadyByDay] = useState(() => {
+    const ns = initialSession?.nightStatus
+    if (ns?.isMyPhoneReady && ns?.currentDay) {
+      return { [ns.currentDay]: true }
+    }
+    return {}
+  })
   const [allyTargetByDay, setAllyTargetByDay] = useState({})
-  const [scientistReports, setScientistReports] = useState([])
-  const [privateRoleResults, setPrivateRoleResults] = useState([])
+  const [scientistReports, setScientistReports] = useState(
+    () => initialSession?.nightStatus?.myInvestigationHistory ?? []
+  )
+  const [privateRoleResults, setPrivateRoleResults] = useState(
+    () => initialSession?.nightStatus?.myPrivateRoleResults ?? []
+  )
   const [reportsVisible, setReportsVisible] = useState(true)
 
   // Task 40: referencje, żeby handlery SignalR widziały aktualny callback i fazę bez restartu połączenia
   const backToLobbyRef = useRef(onBackToLobby)
+  const leaveRoomRef = useRef(onLeaveRoom)
   const phaseRef = useRef(null)
   useEffect(() => {
     backToLobbyRef.current = onBackToLobby
-  }, [onBackToLobby])
+    leaveRoomRef.current = onLeaveRoom
+  }, [onBackToLobby, onLeaveRoom])
   useEffect(() => {
     phaseRef.current = card?.phase ?? null
   }, [card?.phase])
@@ -222,24 +249,66 @@ export default function YourCard({ roomCode, playerId, onBackToLobby }) {
     let cancelled = false
     let connection = null
 
-    getMyCard(roomCode, playerId)
-      .then((data) => {
-        if (cancelled) return
-        setCard(data)
-        setError('')
-      })
-      .catch(() => {
-        if (cancelled) return
-        setError('Nie udało się pobrać Twojej karty.')
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
+    const applyNightStatus = (statusDto) => {
+      if (!statusDto) return
+      if (statusDto.mySubmittedAction?.targetPlayerId && statusDto.currentDay) {
+        setNightVictimByDay((prev) => ({
+          ...prev,
+          [statusDto.currentDay]: statusDto.mySubmittedAction.targetPlayerId,
+        }))
+      }
+      if (statusDto.isMyPhoneReady && statusDto.currentDay) {
+        setNightReadyByDay((prev) => ({
+          ...prev,
+          [statusDto.currentDay]: true,
+        }))
+      }
+      if (Array.isArray(statusDto.myInvestigationHistory)) {
+        setScientistReports(statusDto.myInvestigationHistory)
+      }
+      if (Array.isArray(statusDto.myPrivateRoleResults)) {
+        setPrivateRoleResults(statusDto.myPrivateRoleResults)
+      }
+    }
+
+    const loadFullSession = () =>
+      fetchPlayerSession(roomCode, playerId)
+        .then((snapshot) => {
+          if (cancelled) return
+          if (snapshot.currentPhase === 'Lobby') {
+            backToLobbyRef.current?.({ auto: true })
+            return
+          }
+          setCard(mapSessionSnapshotToCard(snapshot))
+          applyNightStatus(snapshot.nightStatus)
+          setError('')
+        })
+        .catch((err) => {
+          if (cancelled) return
+          if (err?.notFound) {
+            leaveRoomRef.current?.()
+            return
+          }
+          return getMyCard(roomCode, playerId)
+            .then((data) => {
+              if (cancelled) return
+              setCard(data)
+              setError('')
+            })
+            .catch(() => {
+              if (!cancelled) setError('Nie udało się pobrać Twojej karty.')
+            })
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false)
+        })
+
+    loadFullSession()
 
     if (roomCode && playerId) {
       connection = new signalR.HubConnectionBuilder()
         .withUrl(`${API_URL}/hubs/game`)
-        .withAutomaticReconnect()
+        .withAutomaticReconnect(RECONNECT_DELAYS)
         .build()
 
       connection.on('SecretRoleAssigned', (payload) => {
@@ -502,28 +571,86 @@ export default function YourCard({ roomCode, playerId, onBackToLobby }) {
         setAllyTargetByDay((prev) => ({ ...prev, [payload.nightDay]: payload }))
       })
 
+      connection.on('PlayerSessionSynced', (snapshot) => {
+        if (cancelled || !snapshot) return
+        if (snapshot.currentPhase === 'Lobby') {
+          backToLobbyRef.current?.({ auto: true })
+          return
+        }
+        setCard(mapSessionSnapshotToCard(snapshot))
+        applyNightStatus(snapshot.nightStatus)
+      })
+
+      connection.onreconnecting(() => {
+        if (!cancelled) setConnState('reconnecting')
+      })
+
       connection.onreconnected(() => {
         if (cancelled) return
+        setConnState('connected')
         connection
           .invoke('RegisterPlayerConnection', roomCode, playerId)
           .catch((err) => console.error('SignalR phone reconnect error:', err))
+        loadFullSession()
+      })
+
+      connection.onclose(() => {
+        if (!cancelled) setConnState('disconnected')
       })
 
       connection
         .start()
-        .then(() => connection.invoke('RegisterPlayerConnection', roomCode, playerId))
-        .catch((err) => console.error('SignalR phone error:', err))
+        .then(() => {
+          if (!cancelled) setConnState('connected')
+          return connection.invoke('RegisterPlayerConnection', roomCode, playerId)
+        })
+        .catch((err) => {
+          console.error('SignalR phone error:', err)
+          if (!cancelled) setConnState('disconnected')
+        })
+
+      // Task 36: Automatyczne wznowienie połączenia po odblokowaniu ekranu telefonu lub powrocie Wi-Fi/LTE
+      const handleWakeOrOnline = () => {
+        if (cancelled || !connection) return
+        if (connection.state === signalR.HubConnectionState.Disconnected) {
+          setConnState('reconnecting')
+          connection
+            .start()
+            .then(() => {
+              if (!cancelled) setConnState('connected')
+              return connection.invoke('RegisterPlayerConnection', roomCode, playerId)
+            })
+            .then(() => loadFullSession())
+            .catch(() => {
+              if (!cancelled) setConnState('disconnected')
+            })
+        }
+      }
+
+      const handleVisibility = () => {
+        if (document.visibilityState === 'visible') handleWakeOrOnline()
+      }
+
+      window.addEventListener('online', handleWakeOrOnline)
+      document.addEventListener('visibilitychange', handleVisibility)
+
+      return () => {
+        cancelled = true
+        window.removeEventListener('online', handleWakeOrOnline)
+        document.removeEventListener('visibilitychange', handleVisibility)
+        if (connection) connection.stop()
+      }
     }
 
     return () => {
       cancelled = true
-      if (connection) connection.stop()
     }
   }, [roomCode, playerId, attempt])
 
   const retry = () => {
-    setLoading(true)
+    setLoading((prev) => (card ? prev : true))
     setError('')
+    setConnState('reconnecting')
     setAttempt((n) => n + 1)
   }
 
@@ -586,6 +713,11 @@ export default function YourCard({ roomCode, playerId, onBackToLobby }) {
         <button type="button" className="ycard__retry" onClick={retry}>
           SPRÓBUJ PONOWNIE
         </button>
+        {onLeaveRoom && (
+          <button type="button" className="ycard__leave" onClick={onLeaveRoom}>
+            OPUŚĆ POKÓJ
+          </button>
+        )}
       </main>
     )
   }
@@ -623,6 +755,25 @@ export default function YourCard({ roomCode, playerId, onBackToLobby }) {
         <span>{phase.label}</span>
         <span className="ycard__phase-code">{roomCode ?? card.roomCode}</span>
       </div>
+
+      {connState !== 'connected' && (
+        <div
+          className={`ycard__conn${connState === 'disconnected' ? ' ycard__conn--lost' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span>
+            {connState === 'reconnecting'
+              ? 'UTRATA POŁĄCZENIA — PONOWNE ŁĄCZENIE…'
+              : 'BRAK POŁĄCZENIA Z SERWEREM'}
+          </span>
+          {connState === 'disconnected' && (
+            <button type="button" className="ycard__conn-btn" onClick={retry}>
+              POŁĄCZ
+            </button>
+          )}
+        </div>
+      )}
 
       {card.isSilenced && (
         <section className="ycard__silenced" role="status" aria-live="polite">

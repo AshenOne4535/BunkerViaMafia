@@ -52,3 +52,8 @@
 @media (max-width: 1099px) {
   .cg__list { overflow: visible; }
 }
+
+/* Task 36: gracz tymczasowo rozłączony */
+.cg-tile--offline { border-color: var(--danger-border); opacity: 0.75; }
+.cg-tile--offline .cg-avatar { border-color: var(--danger-border); color: var(--muted); }
+.cg-tile--offline .cg-tile__status { color: var(--danger); }

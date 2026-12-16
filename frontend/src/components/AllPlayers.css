@@ -1,4 +1,5 @@
 .ap {
+  --warn: color-mix(in srgb, var(--lime) 45%, var(--danger) 55%);
   min-height: 0; display: flex; flex-direction: column;
   background: var(--bg-card); border: 1px solid var(--border); border-radius: 3px;
 }
@@ -34,6 +35,8 @@
 }
 .ap-status--active { color: var(--text); }
 .ap-status__dot { width: 0.7em; height: 0.7em; border-radius: 50%; background: var(--lime); }
+.ap-status__dot--offline { background: var(--danger); }
+.ap-status--offline { color: var(--danger); }
 .ap-status--muted { color: var(--warn); }
 .ap-status--exiled { color: var(--danger); }
 

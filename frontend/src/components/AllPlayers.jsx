@@ -16,6 +16,9 @@ function StatusBadge({ player }) {
   if (player.status === 'wygnany') {
     return <span className="ap-status ap-status--exiled">Wygnany</span>
   }
+  if (player.isOnline === false) {
+    return <span className="ap-status ap-status--offline"><i className="ap-status__dot ap-status__dot--offline" /> Rozłączony</span>
+  }
   if (player.muted) {
     return <span className="ap-status ap-status--muted"><MuteIcon /> Pozbawiony głosu</span>
   }

@@ -23,6 +23,7 @@ builder.Services.AddScoped<CardAssignmentService>();
 builder.Services.AddScoped<InvestigationService>();
 builder.Services.AddScoped<NightActionService>();
 builder.Services.AddScoped<GameHistoryService>();
+builder.Services.AddScoped<IPlayerSessionService, PlayerSessionService>();
 builder.Services.AddHostedService<DiscussionTimerHostedService>();
 
 builder.Services.AddCors(options =>
