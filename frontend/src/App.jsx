@@ -7,6 +7,10 @@ import HostGameView from './components/HostGameView.jsx'
 import Waiting from './components/Waiting'
 import YourCard from './components/YourCard'
 import ThemeToggleButton from './components/ThemeToggleButton.jsx'
+import SoundToggleButton from './components/SoundToggleButton.jsx'
+import PhaseCurtain from './components/PhaseCurtain.jsx'
+import { SoundProvider } from './audio/SoundContext.jsx'
+import { useHostSfx } from './audio/useHostSfx.js'
 
 const HOST_NAV = [
   { id: 'broadcast', label: 'TRANSMISJA LOKALNA', href: '/?host', live: true },
@@ -15,31 +19,39 @@ const HOST_NAV = [
 ]
 
 // Ekran Hosta (TV): Lobby przed startem -> Widok Gry (Task 17, 18, 19, 20)
+// Task 39: efekty dźwiękowe (useHostSfx) i plansza przejścia faz (PhaseCurtain) dla obu widoków.
 function HostScreen() {
-  const { phase, room, lobbyPlayers, connStatus, startGame } = useGame()
-  const themeToggle = <ThemeToggleButton />
-
-  if (phase === 'lobby') {
-    return (
-      <HostLobby
-        roomCode={room?.code ?? '....'}
-        players={lobbyPlayers}
-        connection={connStatus}
-        qrSrc={room?.qrCodeBase64}
-        joinUrl={room?.joinUrl}
-        navItems={HOST_NAV}
-        headerExtra={themeToggle}
-        onStart={startGame}
-      />
-    )
-  }
+  const { phase, room, lobbyPlayers, connStatus, settings, startGame } = useGame()
+  useHostSfx()
 
   return (
-    <HostGameView
-      navItems={HOST_NAV}
-      headerExtra={themeToggle}
-      connection={connStatus}
-    />
+    <>
+      {phase === 'lobby' ? (
+        <HostLobby
+          roomCode={room?.code ?? '....'}
+          players={lobbyPlayers}
+          connection={connStatus}
+          qrSrc={room?.qrCodeBase64}
+          joinUrl={room?.joinUrl}
+          navItems={HOST_NAV}
+          headerExtra={<ThemeToggleButton />}
+          initialSettings={settings}
+          onStart={startGame}
+        />
+      ) : (
+        <HostGameView
+          navItems={HOST_NAV}
+          headerExtra={
+            <>
+              <SoundToggleButton />
+              <ThemeToggleButton />
+            </>
+          }
+          connection={connStatus}
+        />
+      )}
+      <PhaseCurtain />
+    </>
   )
 }
 
@@ -64,9 +76,11 @@ function AppContent() {
 
   if (isHost) {
     return (
-      <GameProvider>
-        <HostScreen />
-      </GameProvider>
+      <SoundProvider>
+        <GameProvider>
+          <HostScreen />
+        </GameProvider>
+      </SoundProvider>
     )
   }
 

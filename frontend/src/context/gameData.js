@@ -78,6 +78,21 @@ export function mapServerPhase(serverPhase) {
 
 export const SABOTAGE = { HIT: 'hit', BLOCKED: 'blocked', NONE: 'none' }
 
+// Task 39: wynik gry przy przejściu do Ended. Kontrakt dla backendu (jeszcze go nie wysyła):
+// PhaseChanged.gameResult = 'SurvivorsWin' | 'TraitorsWin'. Brak pola → null (neutralny finał).
+export const GAME_RESULT = { WIN: 'win', LOSE: 'lose' }
+
+export function mapGameResult(dto) {
+  switch (dto?.gameResult) {
+    case 'SurvivorsWin':
+      return GAME_RESULT.WIN
+    case 'TraitorsWin':
+      return GAME_RESULT.LOSE
+    default:
+      return null
+  }
+}
+
 // Skład ról nocnych wg RoomService.BuildRolePool na backendzie:
 // 3 graczy: 1 Zdrajca, 1 Lekarz, 1 Ocalały; 4-7 graczy: 1 Zdrajca, 1 Lekarz, 1 Naukowiec; 8+: 2 Zdrajców.
 export function nightRoster(playerCount) {

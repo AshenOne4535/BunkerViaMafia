@@ -1,0 +1,30 @@
+/* Task 39: okno potwierdzenia „Restart gry” (TV) */
+.rd-backdrop {
+  position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 2em;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(3px);
+  animation: rd-fade 0.18s ease-out;
+}
+.rd-dialog {
+  width: min(42em, 100%); padding: 2em 2.4em;
+  background: var(--bg-card); border: 1px solid var(--danger-border); border-top: 4px solid var(--danger);
+  border-radius: 3px; font-family: var(--font-mono); color: var(--text);
+  box-shadow: 0 1.5em 4em color-mix(in srgb, var(--bg) 60%, transparent);
+  animation: rd-rise 0.22s ease-out;
+}
+.rd-dialog__eyebrow {
+  font-size: 0.75em; letter-spacing: 0.14em; text-transform: uppercase; color: var(--danger);
+}
+.rd-dialog__title {
+  margin-top: 0.3em; font: 500 2.4em/1.1 var(--font-head); text-transform: uppercase; color: var(--text-h);
+}
+.rd-dialog__body { margin-top: 1em; display: grid; gap: 0.6em; line-height: 1.5; }
+.rd-dialog__body ul { margin: 0; padding-left: 1.2em; color: var(--muted); }
+.rd-dialog__actions {
+  margin-top: 1.6em; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1em;
+}
+.rd-dialog .rd-dialog__confirm { background: var(--danger); border-color: var(--danger); color: var(--bg); }
+.rd-dialog button:disabled { opacity: 0.6; cursor: wait; }
+
+@keyframes rd-fade { from { opacity: 0; } }
+@keyframes rd-rise { from { opacity: 0; transform: translateY(1em); } }

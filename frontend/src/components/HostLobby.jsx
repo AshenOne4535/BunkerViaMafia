@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from 'react'
 import logo from '../assets/bunker-logo.png'
+import { useSound } from '../audio/SoundContext.jsx'
 import './HostLobby.css'
 
 // ---------------------------------------------------------------------------
@@ -409,6 +410,7 @@ function Segmented({ label, options, value, onChange }) {
  *  - joinUrl           adres strony gry pokazany pod instrukcją
  *  - navItems          [{ id, label, href, live?, current? }] linki w nagłówku
  *  - headerExtra       dowolny element w nagłówku obok kodu pokoju (np. przełącznik motywu)
+ *  - initialSettings   ustawienia startowe (np. z poprzedniej gry po „Restart gry”)
  *  - onStart           ({ roomCode, settings, players }) po kliknięciu START GRY
  *  - onSettingsChange  (settings) po każdej zmianie ustawień
  */
@@ -422,8 +424,12 @@ export default function HostLobby({
   headerExtra,
   onStart,
   onSettingsChange,
+  initialSettings,
 }) {
-  const [settings, setSettings] = useState(DEFAULT_SETTINGS)
+  // Task 39: „DŹWIĘK” to ten sam stan co SoundContext (localStorage), reszta ustawień – lokalnie.
+  const { enabled: soundEnabled, setEnabled: setSoundEnabled } = useSound()
+  const [localSettings, setSettings] = useState(() => ({ ...DEFAULT_SETTINGS, ...initialSettings }))
+  const settings = useMemo(() => ({ ...localSettings, sound: soundEnabled }), [localSettings, soundEnabled])
 
   const canStart = players.length >= MIN_PLAYERS_TO_START
   const missing = Math.max(0, MIN_PLAYERS_TO_START - players.length)
@@ -432,11 +438,13 @@ export default function HostLobby({
 
   const updateSettings = (patch) => {
     const next = { ...settings, ...patch }
+    if ('sound' in patch) setSoundEnabled(patch.sound)
     setSettings(next)
     onSettingsChange?.(next)
   }
 
   const resetSettings = () => {
+    setSoundEnabled(DEFAULT_SETTINGS.sound)
     setSettings(DEFAULT_SETTINGS)
     onSettingsChange?.(DEFAULT_SETTINGS)
   }
