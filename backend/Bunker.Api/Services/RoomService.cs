@@ -27,28 +27,85 @@ public record UpdateRoomSettingsDto(
     bool IsSoundEnabled = true
 );
 
+public record ResetRoomOptionsDto(
+    bool KeepPlayers = true,
+    bool RemoveOfflinePlayers = false,
+    bool ResetSettings = false,
+    bool ClearEvents = true,
+    bool ClearNotes = true
+);
+
+public record RoomResetResultDto(
+    Room Room,
+    RoomSettingsDto Settings,
+    int MatchNumber,
+    int RemainingPlayersCount,
+    int ClearedCardsCount,
+    int ClearedNightActionsCount,
+    int ClearedNotesCount,
+    int ClearedEventsCount,
+    string Message,
+    DateTime ResetAtUtc
+);
+
+public record RematchOptionsDto(
+    bool AutoStart = true,
+    bool RemoveOfflinePlayers = false,
+    bool ResetSettings = false,
+    UpdateRoomSettingsDto? Settings = null
+);
+
+public record RematchResultDto(
+    RoomResetResultDto Reset,
+    bool AutoStarted,
+    IReadOnlyList<PlayerRoleAssignmentDto> RoleAssignments,
+    TurnOrderStateDto? TurnOrder
+);
+
 public interface IRoomService
 {
     Task<CreateRoomResult> CreateRoomAsync(string frontendBaseUrl);
     Task<Room?> GetRoomAsync(string roomCode);
+    Task<RoomSettingsDto> GetRoomSettingsAsync(string roomCode);
     Task<Room> UpdateRoomSettingsAsync(string roomCode, UpdateRoomSettingsDto settings);
+    Task<Room> ResetRoomSettingsAsync(string roomCode);
+    Task<Room> SetSoundEnabledAsync(string roomCode, bool isSoundEnabled);
     Task<Player> JoinRoomAsync(string roomCode, string nickname);
     Task<IReadOnlyList<PlayerRoleAssignmentDto>> AssignSecretRolesAsync(string roomCode);
     Task<PlayerRoleAssignmentDto> GetPlayerRoleAsync(string roomCode, Guid playerId);
+    Task<TurnOrderStateDto> GetTurnOrderAsync(string roomCode);
+    Task<TurnOrderStateDto> AdvanceSpeakerAsync(string roomCode);
+    Task<TurnOrderStateDto> SelectSpeakerAsync(string roomCode, Guid playerId);
+    Task<RoomResetResultDto> ResetRoomAsync(string roomCode, ResetRoomOptionsDto? options = null);
+    Task<RematchResultDto> StartRematchAsync(string roomCode, RematchOptionsDto? options = null);
 }
 
 public class RoomService : IRoomService
 {
     private readonly BunkerDbContext _db;
     private readonly IGameEventService _eventService;
+    private readonly RoomTimerTracker _timerTracker;
+    private readonly INightSabotageService _nightSabotageService;
+    private readonly RoomTurnOrderTracker _turnOrderTracker;
+    private readonly CardAssignmentService _cardAssignmentService;
 
     // Алфавит без похожих символов (0, O, I, 1)
     private const string AllowedChars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-    public RoomService(BunkerDbContext db, IGameEventService eventService)
+    public RoomService(
+        BunkerDbContext db,
+        IGameEventService eventService,
+        RoomTimerTracker timerTracker,
+        INightSabotageService nightSabotageService,
+        RoomTurnOrderTracker turnOrderTracker,
+        CardAssignmentService cardAssignmentService)
     {
         _db = db;
         _eventService = eventService;
+        _timerTracker = timerTracker;
+        _nightSabotageService = nightSabotageService;
+        _turnOrderTracker = turnOrderTracker;
+        _cardAssignmentService = cardAssignmentService;
     }
 
     public async Task<CreateRoomResult> CreateRoomAsync(string frontendBaseUrl)
@@ -93,34 +150,42 @@ public class RoomService : IRoomService
             .FirstOrDefaultAsync(r => r.Code == code);
     }
 
+    public async Task<RoomSettingsDto> GetRoomSettingsAsync(string roomCode)
+    {
+        var room = await GetRequiredRoomAsync(roomCode, includePlayers: false);
+        return RoomSettingsEngine.ToDto(room);
+    }
+
     public async Task<Room> UpdateRoomSettingsAsync(string roomCode, UpdateRoomSettingsDto settings)
     {
-        if (string.IsNullOrWhiteSpace(roomCode))
-            throw new Exception("Kod pokoju jest wymagany.");
-
-        var code = roomCode.ToUpper().Trim();
-        var room = await _db.Rooms
-            .Include(r => r.Players)
-            .FirstOrDefaultAsync(r => r.Code == code);
-
-        if (room == null)
-            throw new Exception("Pokój o podanym kodzie nie istnieje.");
+        var room = await GetRequiredRoomAsync(roomCode, includePlayers: true);
 
         if (room.CurrentPhase != GamePhase.Lobby)
-            throw new Exception("Ustawienia można zmieniać tylko w lobby przed startem gry.");
+            throw new InvalidOperationException("Ustawienia rozgrywki można zmieniać tylko w lobby przed startem gry.");
 
-        var minAllowedMaxPlayers = Math.Max(3, room.Players.Count);
-        room.DayDurationMinutes = Math.Clamp(settings.DayDurationMinutes, 1, 10);
-        room.NightDurationSeconds = Math.Clamp(settings.NightDurationSeconds, 30, 120);
-        room.VotingDurationSeconds = Math.Clamp(settings.VotingDurationSeconds, 30, 120);
-        room.MaxDays = Math.Clamp(settings.MaxDays, 1, 10);
-        room.MaxPlayers = Math.Clamp(settings.MaxPlayers, minAllowedMaxPlayers, 8);
-        room.BunkerCapacity = settings.BunkerCapacity.HasValue
-            ? Math.Clamp(settings.BunkerCapacity.Value, 1, room.MaxPlayers)
-            : Math.Clamp(room.BunkerCapacity, 1, room.MaxPlayers);
-        room.IsRandomRevealOrder = settings.IsRandomRevealOrder;
-        room.IsSoundEnabled = settings.IsSoundEnabled;
+        RoomSettingsEngine.ApplySettings(room, settings, room.Players.Count);
+        await _db.SaveChangesAsync();
+        return room;
+    }
 
+    // Task 37: Przywrócenie domyślnych ustawień Hosta (przycisk „Przywróć domyślne”)
+    public async Task<Room> ResetRoomSettingsAsync(string roomCode)
+    {
+        var room = await GetRequiredRoomAsync(roomCode, includePlayers: true);
+
+        if (room.CurrentPhase != GamePhase.Lobby)
+            throw new InvalidOperationException("Domyślne ustawienia można przywrócić tylko w lobby przed startem gry.");
+
+        RoomSettingsEngine.ApplyDefaultSettings(room, room.Players.Count);
+        await _db.SaveChangesAsync();
+        return room;
+    }
+
+    // Task 37: Zmiana przełącznika „Dźwięk” dostępna dla Hosta w dowolnej fazie gry
+    public async Task<Room> SetSoundEnabledAsync(string roomCode, bool isSoundEnabled)
+    {
+        var room = await GetRequiredRoomAsync(roomCode, includePlayers: false);
+        room.IsSoundEnabled = isSoundEnabled;
         await _db.SaveChangesAsync();
         return room;
     }
@@ -170,24 +235,20 @@ public class RoomService : IRoomService
         return player;
     }
 
-    // Task 13: Algorytm losowania tajnych ról (Ocalały, Zdrajca, Lekarz, Naukowiec)
+    // Task 13 & Task 37: Algorytm losowania tajnych ról + zastosowanie ustawień Hosta (BunkerCapacity, MaxPlayers, RevealOrder)
     public async Task<IReadOnlyList<PlayerRoleAssignmentDto>> AssignSecretRolesAsync(string roomCode)
     {
-        if (string.IsNullOrWhiteSpace(roomCode))
-            throw new Exception("Kod pokoju jest wymagany.");
-
-        var code = roomCode.ToUpper().Trim();
-
-        var room = await _db.Rooms
-            .Include(r => r.Players)
-            .FirstOrDefaultAsync(r => r.Code == code);
-
-        if (room == null)
-            throw new Exception("Pokój o podanym kodzie nie istnieje.");
+        var room = await GetRequiredRoomAsync(roomCode, includePlayers: true);
 
         var players = room.Players.ToList();
-        if (players.Count < 3)
-            throw new Exception("Do wylosowania ról potrzebnych jest minimum 3 graczy.");
+        if (players.Count < RoomSettingsEngine.MinPlayers)
+            throw new InvalidOperationException($"Do wylosowania ról potrzebnych jest minimum {RoomSettingsEngine.MinPlayers} graczy.");
+
+        if (players.Count > room.MaxPlayers)
+            throw new InvalidOperationException($"Liczba graczy ({players.Count}) przekracza limit pokoju ({room.MaxPlayers}).");
+
+        // Task 37: Upewniamy się, że liczba miejsc w bunkrze jest mniejsza niż liczba graczy
+        room.BunkerCapacity = RoomSettingsEngine.GetEffectiveBunkerCapacity(room.BunkerCapacity, players.Count);
 
         var rolePool = BuildRolePool(players.Count);
         ShuffleRoles(rolePool);
@@ -198,6 +259,7 @@ public class RoomService : IRoomService
         {
             players[i].Role = rolePool[i];
             players[i].IsSilenced = false;
+            players[i].SurvivedInBunker = false;
 
             var (namePl, descPl) = GetRoleMetadata(players[i].Role);
             assignments.Add(new PlayerRoleAssignmentDto(
@@ -212,10 +274,15 @@ public class RoomService : IRoomService
 
         await _db.SaveChangesAsync();
 
+        // Task 37: Inicjalizacja kolejności odkryć / debaty na Dzień 1 zgodnie z ustawieniem Hosta (Losowa / Ręczna)
+        var dayOneOrder = RoomSettingsEngine.BuildRevealOrder(players, room.IsRandomRevealOrder);
+        _turnOrderTracker.InitializeDayOrder(room.Code, day: 1, dayOneOrder, room.IsRandomRevealOrder);
+
+        var orderLabel = room.IsRandomRevealOrder ? "losowa" : "ręczna";
         await _eventService.AddEventForRoomAsync(
             room,
             GameEventType.GameStarted,
-            $"Protokół przetrwania B-07 aktywowany! Karty cech oraz tajne role przydzielone dla {players.Count} ocalałych."
+            $"Protokół przetrwania B-07 aktywowany! Przydzielono role dla {players.Count} ocalałych (miejsca w bunkrze: {room.BunkerCapacity}, kolejność odkryć: {orderLabel})."
         );
 
         return assignments;
@@ -241,6 +308,273 @@ public class RoomService : IRoomService
             descPl,
             player.ConnectionId
         );
+    }
+
+    // Task 37: Kolejność odkryć / mówców zgodna z ustawieniem Hosta (IsRandomRevealOrder)
+    public async Task<TurnOrderStateDto> GetTurnOrderAsync(string roomCode)
+    {
+        var room = await GetRequiredRoomAsync(roomCode, includePlayers: true);
+        var entry = _turnOrderTracker.GetOrder(room.Code);
+        if (entry == null && room.Players.Count > 0 && room.CurrentPhase != GamePhase.Lobby)
+        {
+            var ordered = RoomSettingsEngine.BuildRevealOrder(room.Players.ToList(), room.IsRandomRevealOrder);
+            entry = _turnOrderTracker.InitializeDayOrder(room.Code, room.CurrentDay, ordered, room.IsRandomRevealOrder);
+        }
+
+        return RoomTurnOrderTracker.BuildDto(
+            room.Code,
+            _turnOrderTracker.GetMatchNumber(room.Code),
+            room,
+            entry);
+    }
+
+    public async Task<TurnOrderStateDto> AdvanceSpeakerAsync(string roomCode)
+    {
+        var room = await GetRequiredRoomAsync(roomCode, includePlayers: true);
+        var entry = _turnOrderTracker.GetOrder(room.Code);
+        if (entry == null)
+        {
+            var ordered = RoomSettingsEngine.BuildRevealOrder(room.Players.ToList(), room.IsRandomRevealOrder);
+            _turnOrderTracker.InitializeDayOrder(room.Code, room.CurrentDay, ordered, room.IsRandomRevealOrder);
+        }
+
+        entry = _turnOrderTracker.AdvanceSpeaker(room.Code);
+        return RoomTurnOrderTracker.BuildDto(
+            room.Code,
+            _turnOrderTracker.GetMatchNumber(room.Code),
+            room,
+            entry);
+    }
+
+    public async Task<TurnOrderStateDto> SelectSpeakerAsync(string roomCode, Guid playerId)
+    {
+        var room = await GetRequiredRoomAsync(roomCode, includePlayers: true);
+        if (!room.Players.Any(p => p.Id == playerId))
+            throw new InvalidOperationException("Wybrany gracz nie należy do tego pokoju.");
+
+        var entry = _turnOrderTracker.GetOrder(room.Code);
+        if (entry == null)
+        {
+            var ordered = RoomSettingsEngine.BuildRevealOrder(room.Players.ToList(), room.IsRandomRevealOrder);
+            _turnOrderTracker.InitializeDayOrder(room.Code, room.CurrentDay, ordered, room.IsRandomRevealOrder);
+        }
+
+        entry = _turnOrderTracker.SelectSpeaker(room.Code, playerId);
+        return RoomTurnOrderTracker.BuildDto(
+            room.Code,
+            _turnOrderTracker.GetMatchNumber(room.Code),
+            room,
+            entry);
+    }
+
+    // Task 37: Pełny reset pokoju (powrót do Lobby z zachowaniem kodu pokoju, graczy i ustawień Hosta)
+    public async Task<RoomResetResultDto> ResetRoomAsync(string roomCode, ResetRoomOptionsDto? options = null)
+    {
+        var opts = options ?? new ResetRoomOptionsDto();
+        var room = await GetRequiredRoomAsync(roomCode, includePlayers: true);
+        var now = DateTime.UtcNow;
+
+        // 1. Zatrzymujemy zegar i czyścimy pamięć sesji (nocne akcje, wyciszenia, raport poranny, kolejność odkryć)
+        _timerTracker.Remove(room.Code);
+        _nightSabotageService.ResetRoomNightState(room.Code);
+        _turnOrderTracker.ClearDayOrder(room.Code);
+        var matchNumber = _turnOrderTracker.IncrementMatchNumber(room.Code);
+
+        var allPlayerIds = room.Players.Select(p => p.Id).ToList();
+
+        // 2. Czyścimy wszystkie dane poprzedniego meczu z PostgreSQL
+        var nightActions = await _db.NightActions
+            .Where(na => na.RoomId == room.Id)
+            .ToListAsync();
+        if (nightActions.Count > 0)
+            _db.NightActions.RemoveRange(nightActions);
+
+        var traitCards = allPlayerIds.Count > 0
+            ? await _db.PlayerTraitCards
+                .Where(pt => allPlayerIds.Contains(pt.PlayerId))
+                .ToListAsync()
+            : [];
+        if (traitCards.Count > 0)
+            _db.PlayerTraitCards.RemoveRange(traitCards);
+
+        var clearedNotesCount = 0;
+        if (opts.ClearNotes && allPlayerIds.Count > 0)
+        {
+            var notes = await _db.PlayerNotes
+                .Where(n => allPlayerIds.Contains(n.AuthorPlayerId) || allPlayerIds.Contains(n.TargetPlayerId))
+                .ToListAsync();
+            clearedNotesCount = notes.Count;
+            if (notes.Count > 0)
+                _db.PlayerNotes.RemoveRange(notes);
+        }
+
+        var clearedEventsCount = 0;
+        if (opts.ClearEvents)
+        {
+            var oldEvents = await _db.GameEvents
+                .Where(e => e.RoomId == room.Id)
+                .ToListAsync();
+            clearedEventsCount = oldEvents.Count;
+            if (oldEvents.Count > 0)
+                _db.GameEvents.RemoveRange(oldEvents);
+        }
+
+        // 3. Resetujemy lub usuwamy graczy
+        if (!opts.KeepPlayers)
+        {
+            if (room.Players.Count > 0)
+            {
+                _db.Players.RemoveRange(room.Players);
+                room.Players.Clear();
+            }
+        }
+        else
+        {
+            if (opts.RemoveOfflinePlayers)
+            {
+                var offlinePlayers = room.Players.Where(p => !p.IsOnline).ToList();
+                if (offlinePlayers.Count > 0)
+                {
+                    _db.Players.RemoveRange(offlinePlayers);
+                    foreach (var offline in offlinePlayers)
+                        room.Players.Remove(offline);
+                }
+            }
+
+            foreach (var player in room.Players)
+            {
+                player.Role = SecretRole.None;
+                player.IsSilenced = false;
+                player.SurvivedInBunker = false;
+                player.IsReady = true;
+            }
+
+            if (room.Players.Count > 0 && !room.Players.Any(p => p.IsHost))
+            {
+                room.Players.First().IsHost = true;
+            }
+        }
+
+        // 4. Przywracamy stan pokoju do Lobby z zachowaniem (lub opcjonalnym resetem) ustawień Hosta
+        room.CurrentPhase = GamePhase.Lobby;
+        room.CurrentDay = 1;
+        room.PhaseStartedAtUtc = null;
+        room.PhaseEndsAtUtc = null;
+        room.IsTimerPaused = false;
+        room.PausedRemainingSeconds = null;
+
+        if (opts.ResetSettings)
+        {
+            RoomSettingsEngine.ApplyDefaultSettings(room, room.Players.Count);
+        }
+        else
+        {
+            // Zachowujemy ustawienia Hosta, dbając jedynie o spójność MaxPlayers z obecną załogą
+            room.MaxPlayers = Math.Clamp(room.MaxPlayers, Math.Max(RoomSettingsEngine.MinPlayers, room.Players.Count), RoomSettingsEngine.MaxPlayersLimit);
+        }
+
+        await _db.SaveChangesAsync();
+
+        var resetMessage = opts.ResetSettings
+            ? $"Pokój {room.Code} został zresetowany do nowej rozgrywki (Mecz #{matchNumber}) z domyślnymi ustawieniami."
+            : $"Pokój {room.Code} został zresetowany do rewanżu (Mecz #{matchNumber}). Ustawienia Hosta i załoga ({room.Players.Count} graczy) zostały zachowane.";
+
+        await _eventService.AddEventForRoomAsync(
+            room,
+            GameEventType.System,
+            resetMessage,
+            broadcast: true
+        );
+
+        return new RoomResetResultDto(
+            room,
+            RoomSettingsEngine.ToDto(room),
+            matchNumber,
+            room.Players.Count,
+            traitCards.Count,
+            nightActions.Count,
+            clearedNotesCount,
+            clearedEventsCount,
+            resetMessage,
+            now
+        );
+    }
+
+    // Task 37: Mechanika rewanżu („Zagraj ponownie”) — reset + opcjonalny natychmiastowy start nowej gry
+    public async Task<RematchResultDto> StartRematchAsync(string roomCode, RematchOptionsDto? options = null)
+    {
+        var opts = options ?? new RematchOptionsDto();
+
+        var resetResult = await ResetRoomAsync(roomCode, new ResetRoomOptionsDto(
+            KeepPlayers: true,
+            RemoveOfflinePlayers: opts.RemoveOfflinePlayers,
+            ResetSettings: opts.ResetSettings,
+            ClearEvents: true,
+            ClearNotes: true
+        ));
+
+        var room = resetResult.Room;
+        if (opts.Settings != null)
+        {
+            room = await UpdateRoomSettingsAsync(room.Code, opts.Settings);
+            resetResult = resetResult with
+            {
+                Room = room,
+                Settings = RoomSettingsEngine.ToDto(room)
+            };
+        }
+
+        if (!opts.AutoStart)
+        {
+            return new RematchResultDto(
+                resetResult,
+                AutoStarted: false,
+                RoleAssignments: [],
+                TurnOrder: null
+            );
+        }
+
+        if (room.Players.Count < RoomSettingsEngine.MinPlayers)
+        {
+            throw new InvalidOperationException(
+                $"Do natychmiastowego rewanżu potrzebnych jest minimum {RoomSettingsEngine.MinPlayers} graczy (obecnie: {room.Players.Count}). Pokój wrócił do lobby.");
+        }
+
+        await _cardAssignmentService.AssignCardsToRoomAsync(room.Code);
+        var assignments = await AssignSecretRolesAsync(room.Code);
+        var turnOrder = await GetTurnOrderAsync(room.Code);
+
+        // Odświeżamy snapshot pokoju/ustawień (np. po normalizacji BunkerCapacity)
+        var refreshedRoom = await GetRequiredRoomAsync(room.Code, includePlayers: true);
+        resetResult = resetResult with
+        {
+            Room = refreshedRoom,
+            Settings = RoomSettingsEngine.ToDto(refreshedRoom)
+        };
+
+        return new RematchResultDto(
+            resetResult,
+            AutoStarted: true,
+            RoleAssignments: assignments,
+            TurnOrder: turnOrder
+        );
+    }
+
+    private async Task<Room> GetRequiredRoomAsync(string roomCode, bool includePlayers)
+    {
+        if (string.IsNullOrWhiteSpace(roomCode))
+            throw new Exception("Kod pokoju jest wymagany.");
+
+        var code = roomCode.ToUpper().Trim();
+        IQueryable<Room> query = _db.Rooms;
+        if (includePlayers)
+            query = query.Include(r => r.Players);
+
+        var room = await query.FirstOrDefaultAsync(r => r.Code == code);
+        if (room == null)
+            throw new Exception("Pokój o podanym kodzie nie istnieje.");
+
+        return room;
     }
 
     private static List<SecretRole> BuildRolePool(int playerCount)
