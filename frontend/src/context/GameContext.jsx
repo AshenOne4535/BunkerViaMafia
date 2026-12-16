@@ -16,7 +16,7 @@ import {
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://localhost:7110'
 
-// Zaślepka serwera (domyślnie w dev, /?host&live = prawdziwy backend): te same wywołania, inne źródło.
+// Zaślepka serwera wyłącznie na żądanie (/?host&demo); domyślnie /?host łączy się z prawdziwym backendem.
 const IS_DEMO = import.meta.env.DEV && DEMO_MODE
 const api = IS_DEMO ? demoApi : serverApi
 

@@ -1,7 +1,7 @@
 
 
 export const DEMO_MODE =
-  import.meta.env.DEV && !new URLSearchParams(window.location.search).has('live')
+  import.meta.env.DEV && new URLSearchParams(window.location.search).has('demo')
 
 const DEMO_NICKS = ['Nika', 'Wilk', 'Szczur', 'Doktor Kot', 'Marek', 'Ola']
 const JOIN_INTERVAL_MS = 1200
